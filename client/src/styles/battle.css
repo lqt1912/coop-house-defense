@@ -1,0 +1,318 @@
+/* Unified Single-Board Battle Layout */
+.battle-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #FFF8EC;
+  position: relative;
+}
+
+.battle-hud {
+  background: #78350F;
+  color: #FFF8EC;
+  border-bottom: 3px solid #3B2010;
+  padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.battle-subhud {
+  background: #3B2010;
+  color: #FFF8EC;
+  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.unified-arena-wrap {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 280px;
+  overflow: hidden;
+  border-bottom: 3px solid #3B2010;
+  background: #FFF8EC;
+}
+
+#battle-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+#battle-fx-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.cannon-float-btn {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 3px solid #3B2010;
+  background: #FDE68A;
+  box-shadow: 0 3px 0 #3B2010;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #3B2010;
+}
+
+.cannon-float-btn:active:not(:disabled) {
+  transform: translate(-50%, -46%);
+  box-shadow: 0 1px 0 #3B2010;
+}
+
+.board-grid-embedded {
+  position: absolute;
+  left: 14%;
+  right: 6%;
+  top: 40%;
+  bottom: 13%;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  touch-action: none;
+}
+
+.board-cell {
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 2.5px solid #3B2010;
+  background: rgba(255, 248, 236, 0.88);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 1px;
+  transition: transform 0.1s ease, outline-color 0.1s ease;
+}
+
+.board-cell.has-tower {
+  background: #FFF8EC;
+}
+
+.board-cell.is-clutter {
+  background: rgba(253, 230, 138, 0.92);
+  border-style: dashed;
+  border-color: #78350F;
+}
+
+.board-cell.is-clutter.can-afford {
+  border-color: #15803D;
+  background: #DCFCE7;
+}
+
+.board-cell.is-selected {
+  outline: 3px solid #1D4ED8;
+  outline-offset: 1px;
+  transform: translateY(-2px);
+  z-index: 5;
+}
+
+.board-cell.drop-merge {
+  outline: 4px solid #22C55E;
+  outline-offset: 1px;
+  transform: scale(1.06);
+  z-index: 6;
+}
+
+.board-cell.drop-fusion {
+  outline: 4px solid #BE123C;
+  outline-offset: 1px;
+  transform: scale(1.07);
+  z-index: 6;
+}
+
+.board-cell.drop-move {
+  outline: 4px solid #1D4ED8;
+  outline-offset: 1px;
+  transform: scale(1.03);
+  z-index: 6;
+}
+
+.board-cell.star-2 {
+  border-color: #64748B;
+  background: #FFFFFF;
+}
+
+.board-cell.star-3 {
+  border-color: #EA580C;
+  background: linear-gradient(180deg, #FFF8EC 0%, #FDE68A 100%);
+}
+
+.board-cell.star-4 {
+  border-color: #BE123C;
+  background: linear-gradient(135deg, #FDE68A 0%, #FB7185 55%, #BE123C 100%);
+  box-shadow: 0 2px 0 #3B2010;
+}
+
+.board-cell.hint-green {
+  animation: mergePulseGreen 1.1s ease-in-out infinite;
+}
+
+.board-cell.hint-purple {
+  animation: mergePulseFusion 1.05s ease-in-out infinite;
+}
+
+.coop-mid-bar {
+  background: #FDE68A;
+  border-bottom: 3px solid #3B2010;
+  padding: 4px 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.coop-mid-bar .btn-3d {
+  min-height: 44px;
+  font-size: 10px;
+  padding: 4px 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reinforce-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reinforce-slot {
+  min-width: 56px;
+  min-height: 44px;
+  height: 44px;
+  padding: 2px 6px;
+  border-radius: 12px;
+  border: 2.5px dashed #3B2010;
+  background: #FFF8EC;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  touch-action: none;
+}
+
+.reinforce-slot.has-unit {
+  border-style: solid;
+  border-color: #BE123C;
+  background: #FFFFFF;
+  box-shadow: 0 2px 0 #3B2010;
+}
+
+.battle-dock {
+  background: #78350F;
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: 74px 1fr 74px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 95;
+  pointer-events: none;
+  width: 64px;
+  height: 60px;
+  border-radius: 14px;
+  border: 3px solid #3B2010;
+  background: #FFF8EC;
+  transform: translate(-50%, -95%) scale(1.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 20px rgba(59, 32, 16, 0.35);
+}
+
+.ftue-coach {
+  background: #3B2010;
+  color: #FFF8EC;
+  border-bottom: 3px solid #FBBF24;
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ftue-spotlight-ring {
+  outline: 3px solid #FBBF24 !important;
+  outline-offset: 2px !important;
+  z-index: 15 !important;
+}
+
+@media (max-width: 360px), (max-height: 640px) {
+  .battle-hud {
+    padding: calc(2px + env(safe-area-inset-top, 0px)) 6px 2px;
+  }
+
+  .unified-arena-wrap {
+    min-height: 245px;
+  }
+
+  .coop-mid-bar {
+    padding: 3px 4px;
+    gap: 2px;
+  }
+
+  .coop-mid-bar .btn-3d {
+    padding: 3px 4px;
+    font-size: 9.5px;
+    gap: 2px;
+  }
+
+  .reinforce-slot {
+    min-width: 48px;
+    padding: 2px 4px;
+  }
+
+  .battle-dock {
+    grid-template-columns: 64px 1fr 64px;
+    gap: 4px;
+  }
+
+  .board-grid-embedded {
+    gap: 3px;
+  }
+}

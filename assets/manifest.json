@@ -1,0 +1,428 @@
+{
+  "version": "1.0.0",
+  "styleBible": {
+    "outline": "#3B2010",
+    "viewBox": "0 0 120 120",
+    "masterPalette": [
+      "#3B2010",
+      "#FFF8EC",
+      "#FDE68A",
+      "#FBBF24",
+      "#F97316",
+      "#EF4444",
+      "#F472B6",
+      "#A855F7",
+      "#6366F1",
+      "#38BDF8",
+      "#14B8A6",
+      "#22C55E",
+      "#B45309",
+      "#78350F",
+      "#94A3B8",
+      "#FFFFFF"
+    ]
+  },
+  "count": 40,
+  "assets": [
+    {
+      "id": "weapon_duck_s1",
+      "file": "weapons/weapon_duck_s1.svg",
+      "category": "weapon",
+      "weaponKey": "duck",
+      "star": 1,
+      "name": "Vịt Cao Su",
+      "evoLabel": "1★ Vịt Mắt Lác",
+      "note": "Thân vàng tươi cơ bản, mắt lác vô tri, mỏ cam tròn"
+    },
+    {
+      "id": "weapon_duck_s2",
+      "file": "weapons/weapon_duck_s2.svg",
+      "category": "weapon",
+      "weaponKey": "duck",
+      "star": 2,
+      "name": "Vịt Mũ Bảo Hiểm",
+      "evoLabel": "2★ + Mũ Bảo Hiểm Đỏ",
+      "note": "Đội mũ bảo hiểm đỏ sọc trắng, kính phi công xanh trời, mày cau quyết tâm"
+    },
+    {
+      "id": "weapon_duck_s3",
+      "file": "weapons/weapon_duck_s3.svg",
+      "category": "weapon",
+      "weaponKey": "duck",
+      "star": 3,
+      "name": "Gà Hét Vỡ Loa",
+      "evoLabel": "3★ Tiến Hóa Gà Hét",
+      "note": "Đổi form Gà Hét cao cổ, mào đỏ rực, mỏ há to + vòng sóng âm đỏ"
+    },
+    {
+      "id": "weapon_sandal_s1",
+      "file": "weapons/weapon_sandal_s1.svg",
+      "category": "weapon",
+      "weaponKey": "sandal",
+      "star": 1,
+      "name": "Dép Lào Xanh Trắng",
+      "evoLabel": "1★ Dép Lào Cổ Điển",
+      "note": "Đế trắng-xanh trời sứt nhẹ, quai xanh ngọc, mắt tròn tinh nghịch"
+    },
+    {
+      "id": "weapon_sandal_s2",
+      "file": "weapons/weapon_sandal_s2.svg",
+      "category": "weapon",
+      "weaponKey": "sandal",
+      "star": 2,
+      "name": "Dép Đế Đinh",
+      "evoLabel": "2★ + Đinh Sắt Quai Cam",
+      "note": "Đế cam gắt mòn góc, viền 6 đinh nhọn màu xám thép, mày quạu dữ tợn"
+    },
+    {
+      "id": "weapon_sandal_s3",
+      "file": "weapons/weapon_sandal_s3.svg",
+      "category": "weapon",
+      "weaponKey": "sandal",
+      "star": 3,
+      "name": "Dép Tổ Ong Mạ Vàng",
+      "evoLabel": "3★ Dép Tổ Ong Có Cánh",
+      "note": "Tổ ong mạ vàng rực có đôi cánh trắng thiên thần + chấm lỗ tổ ong"
+    },
+    {
+      "id": "weapon_fan_s1",
+      "file": "weapons/weapon_fan_s1.svg",
+      "category": "weapon",
+      "weaponKey": "fan",
+      "star": 1,
+      "name": "Quạt Cóc Cọt Kẹt",
+      "evoLabel": "1★ Quạt Nhỏ Đế Ngọc",
+      "note": "Quạt bàn mini 3 cánh vàng nhạt, lồng tròn đơn giản, mắt ngái ngủ"
+    },
+    {
+      "id": "weapon_fan_s2",
+      "file": "weapons/weapon_fan_s2.svg",
+      "category": "weapon",
+      "weaponKey": "fan",
+      "star": 2,
+      "name": "Quạt Lồng Xanh",
+      "evoLabel": "2★ Lồng Xanh + Luồng Gió",
+      "note": "Lồng kép xanh lá sáng, nút bấm chân đế 3 số, tia gió thổi vù vù"
+    },
+    {
+      "id": "weapon_fan_s3",
+      "file": "weapons/weapon_fan_s3.svg",
+      "category": "weapon",
+      "weaponKey": "fan",
+      "star": 3,
+      "name": "Quạt Công Nghiệp Hú Còi",
+      "evoLabel": "3★ Quạt Thép + Còi Đỏ & Lốc Xoáy",
+      "note": "Khung bát giác thép cứng, đèn còi đỏ trên đỉnh + lốc xanh cuộn mạnh"
+    },
+    {
+      "id": "weapon_duster_s1",
+      "file": "weapons/weapon_duster_s1.svg",
+      "category": "weapon",
+      "weaponKey": "duster",
+      "star": 1,
+      "name": "Chổi Lông Ngắn",
+      "evoLabel": "1★ Chổi Lông Vàng Nhỏ",
+      "note": "Cán gỗ nâu ngắn, cụm lông nhỏ cam-vàng, mắt ngây thơ"
+    },
+    {
+      "id": "weapon_duster_s2",
+      "file": "weapons/weapon_duster_s2.svg",
+      "category": "weapon",
+      "weaponKey": "duster",
+      "star": 2,
+      "name": "Chổi Cán Tre Dây Đỏ",
+      "evoLabel": "2★ + Dây Đỏ & Lông Dày",
+      "note": "Cán tre quấn dây đỏ, lông đỏ-cam dày bồng bềnh, lông mày quạu"
+    },
+    {
+      "id": "weapon_duster_s3",
+      "file": "weapons/weapon_duster_s3.svg",
+      "category": "weapon",
+      "weaponKey": "duster",
+      "star": 3,
+      "name": "Chổi Phụ Huynh Bốc Hỏa",
+      "evoLabel": "3★ Lông 7 Màu + Ngọn Lửa",
+      "note": "Chổi lông cầu vồng bốc lửa đỏ-tím-vàng, cán nạm vàng cực ngầu"
+    },
+    {
+      "id": "weapon_boba_s1",
+      "file": "weapons/weapon_boba_s1.svg",
+      "category": "weapon",
+      "weaponKey": "boba",
+      "star": 1,
+      "name": "Ly Nhỏ Ít Đá",
+      "evoLabel": "1★ Ly Trà Sữa Nhỏ",
+      "note": "Ly nhỏ nâu sữa, ít trân châu đáy ly, ống hút hồng trơn"
+    },
+    {
+      "id": "weapon_boba_s2",
+      "file": "weapons/weapon_boba_s2.svg",
+      "category": "weapon",
+      "weaponKey": "boba",
+      "star": 2,
+      "name": "Ly Kem Cheese Ống Sọc",
+      "evoLabel": "2★ Kem Cheese + Nắp Vòm",
+      "note": "Thêm lớp kem cheese trắng kem, nắp vòm phồng, ống hút to"
+    },
+    {
+      "id": "weapon_boba_s3",
+      "file": "weapons/weapon_boba_s3.svg",
+      "category": "weapon",
+      "weaponKey": "boba",
+      "star": 3,
+      "name": "Xô Trà Sữa Full Topping",
+      "evoLabel": "3★ Xô XXL + Thạch Màu",
+      "note": "Xô trà sữa khổng lồ nắp vàng, thạch xanh-đỏ-tím đầy ắp + ống hút đôi"
+    },
+    {
+      "id": "weapon_cooker_s1",
+      "file": "weapons/weapon_cooker_s1.svg",
+      "category": "weapon",
+      "weaponKey": "cooker",
+      "star": 1,
+      "name": "Nồi Nắp Rời",
+      "evoLabel": "1★ Nồi Nắp Kính Cơ Bản",
+      "note": "Nồi cơm nhỏ màu kem-cam nắp tròn, mắt tròn ngơ ngác"
+    },
+    {
+      "id": "weapon_cooker_s2",
+      "file": "weapons/weapon_cooker_s2.svg",
+      "category": "weapon",
+      "weaponKey": "cooker",
+      "star": 2,
+      "name": "Nồi Điện Tử Phì Hơi",
+      "evoLabel": "2★ Điện Tử + Khói Trắng",
+      "note": "Thân nồi đỏ màn hình điện tử xanh trời, phì khói trắng tròn"
+    },
+    {
+      "id": "weapon_cooker_s3",
+      "file": "weapons/weapon_cooker_s3.svg",
+      "category": "weapon",
+      "weaponKey": "cooker",
+      "star": 3,
+      "name": "Nồi Quên Bật Nút Đỏ Rực",
+      "evoLabel": "3★ Quá Tải + Tia Lửa & Nắp Bay",
+      "note": "Nắp bật tung nghiêng 18°, thân đỏ rực phát khói lửa & nút bấm sáng rực"
+    },
+    {
+      "id": "weapon_pan_s1",
+      "file": "weapons/weapon_pan_s1.svg",
+      "category": "weapon",
+      "weaponKey": "pan",
+      "star": 1,
+      "name": "Chảo Nhỏ Móp Đít",
+      "evoLabel": "1★ Chảo Đen Nhỏ",
+      "note": "Chảo xám tối móp nhẹ cạnh phải, tay cầm gỗ nâu"
+    },
+    {
+      "id": "weapon_pan_s2",
+      "file": "weapons/weapon_pan_s2.svg",
+      "category": "weapon",
+      "weaponKey": "pan",
+      "star": 2,
+      "name": "Chảo Đá Hoa Cương",
+      "evoLabel": "2★ Chảo Đá + Tay Cầm Ngọc",
+      "note": "Chảo đá sáng có vân chấm, tay cầm xanh ngọc bọc cao su + viền chắc"
+    },
+    {
+      "id": "weapon_pan_s3",
+      "file": "weapons/weapon_pan_s3.svg",
+      "category": "weapon",
+      "weaponKey": "pan",
+      "star": 3,
+      "name": "Siêu Chảo Bất Bại",
+      "evoLabel": "3★ Chảo Vàng Hào Quang",
+      "note": "Chảo hợp kim vàng ròng, hào quang tia sáng 4 góc, biểu cảm bất bại"
+    },
+    {
+      "id": "weapon_piggy_s1",
+      "file": "weapons/weapon_piggy_s1.svg",
+      "category": "weapon",
+      "weaponKey": "piggy",
+      "star": 1,
+      "name": "Heo Nhựa Sứt Tai",
+      "evoLabel": "1★ Heo Nhựa Hồng Cơ Bản",
+      "note": "Heo tiết kiệm màu hồng pastel, khe nhét xu trên lưng"
+    },
+    {
+      "id": "weapon_piggy_s2",
+      "file": "weapons/weapon_piggy_s2.svg",
+      "category": "weapon",
+      "weaponKey": "piggy",
+      "star": 2,
+      "name": "Heo Sứ Đeo Chuông",
+      "evoLabel": "2★ Heo Sứ + Chuông Vàng",
+      "note": "Heo sứ trắng ngà bóng loáng, đeo vòng cổ đỏ kèm chuông vàng"
+    },
+    {
+      "id": "weapon_piggy_s3",
+      "file": "weapons/weapon_piggy_s3.svg",
+      "category": "weapon",
+      "weaponKey": "piggy",
+      "star": 3,
+      "name": "Heo Vàng Thần Tài",
+      "evoLabel": "3★ Heo Vàng Rung Rinh Ôm Xu",
+      "note": "Heo đúc vàng ròng đội mũ quan Thần Tài đỏ-vàng, ôm đồng xu lớn"
+    },
+    {
+      "id": "weapon_storm_s4",
+      "file": "weapons/weapon_storm_s4.svg",
+      "category": "mythic",
+      "weaponKey": "storm",
+      "star": 4,
+      "name": "Bão Vịt Chít Chít 4★",
+      "evoLabel": "4★ Gà Hét 3★ + Quạt 3★",
+      "note": "Cơn lốc xanh dương đội vương miện vịt vàng + tia sét đánh diện rộng"
+    },
+    {
+      "id": "weapon_blackhole_pot_s4",
+      "file": "weapons/weapon_blackhole_pot_s4.svg",
+      "category": "mythic",
+      "weaponKey": "blackhole_pot",
+      "star": 4,
+      "name": "Lỗ Đen Thịt Kho 4★",
+      "evoLabel": "4★ Nồi Cơm 3★ + Dép 3★",
+      "note": "Nồi trọng lực xoáy tím-chàm hút quái, quay quanh bởi Dép Tổ Ong vàng"
+    },
+    {
+      "id": "enemy_roach",
+      "file": "enemies/enemy_roach.svg",
+      "category": "enemy",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Gián Hiphop",
+      "evoLabel": "Quái Nhanh",
+      "note": "Đeo kính râm đen + dây chuyền vàng hầm hố"
+    },
+    {
+      "id": "enemy_flying_roach",
+      "file": "enemies/enemy_flying_roach.svg",
+      "category": "enemy",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Gián Bay Phi Công",
+      "evoLabel": "Quái Bay (Né cận chiến)",
+      "note": "Đôi cánh xanh mờ giang rộng + kính phi công trên trán"
+    },
+    {
+      "id": "enemy_rat",
+      "file": "enemies/enemy_rat.svg",
+      "category": "enemy",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Chuột Ba Lỗ",
+      "evoLabel": "Quái Lẻn",
+      "note": "Mặc áo ba lỗ trắng + tai hồng tròn lém lỉnh"
+    },
+    {
+      "id": "enemy_carton",
+      "file": "enemies/enemy_carton.svg",
+      "category": "enemy",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Đơn Hàng 1K",
+      "evoLabel": "Phân Thân Ch.2",
+      "note": "Hộp carton dán băng keo đỏ nhảy tưng tưng trên đường"
+    },
+    {
+      "id": "boss_cat",
+      "file": "enemies/boss_cat.svg",
+      "category": "enemy",
+      "weaponKey": null,
+      "star": 3,
+      "name": "Mèo Mướp 12 Cân",
+      "evoLabel": "Boss Ch.1 (Ăn Vạ)",
+      "note": "Đội vương miện vàng, mặt béo tròn chuyên lăn ra ăn vạ gọi mèo con"
+    },
+    {
+      "id": "boss_capy",
+      "file": "enemies/boss_capy.svg",
+      "category": "enemy",
+      "weaponKey": null,
+      "star": 3,
+      "name": "Capybara Đội Quýt",
+      "evoLabel": "Boss / Pet Sảnh AFK",
+      "note": "Mặt bình tĩnh bất biến, đội quả quýt cam có lá xanh trên đỉnh đầu"
+    },
+    {
+      "id": "prop_clay_pot",
+      "file": "props/prop_clay_pot.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Nồi Thịt Kho Tàu",
+      "evoLabel": "Thành Trì Mục Tiêu",
+      "note": "Niêu đất sôi sùng sục thịt ba chỉ & trứng cút"
+    },
+    {
+      "id": "prop_shared_cannon",
+      "file": "props/prop_shared_cannon.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Đại Bác Co-op Chung",
+      "evoLabel": "Trụ Giữa Bản Đồ",
+      "note": "Nòng pháo xám-vàng đính tim hồng, 2 người cùng góp 50g để bắn"
+    },
+    {
+      "id": "prop_clutter_slipper",
+      "file": "props/prop_clutter_slipper.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Ô Bừa Bộn (50g)",
+      "evoLabel": "Vật Cản Bàn 5×3",
+      "note": "Chồng bát đĩa bẩn & dép rách chiếm ô đầu trận (dọn 50g)"
+    },
+    {
+      "id": "prop_clutter_box",
+      "file": "props/prop_clutter_box.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Thùng Cũ Bừa (75g)",
+      "evoLabel": "Vật Cản Nâng Cao",
+      "note": "Thùng carton cũ buộc dây chiếm ô mở rộng cuối (dọn 75g..120g)"
+    },
+    {
+      "id": "proj_soundwave",
+      "file": "props/proj_soundwave.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Đạn Sóng Âm",
+      "evoLabel": "Hiệu Ứng Choáng",
+      "note": "Vòng sóng âm đỏ-vàng phóng ra từ Vịt & Gà Hét"
+    },
+    {
+      "id": "proj_sandal",
+      "file": "props/proj_sandal.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Đạn Dép Xoay",
+      "evoLabel": "Hiệu Ứng Crit",
+      "note": "Dép bay xoay vòng kèm vệt tốc độ cam rực"
+    },
+    {
+      "id": "proj_wind",
+      "file": "props/proj_wind.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Đạn Lốc Gió",
+      "evoLabel": "Hiệu Ứng Đẩy Lùi",
+      "note": "Lưỡi liềm gió xanh trời đẩy lùi và sấy khô ô ướt"
+    },
+    {
+      "id": "proj_boba_rice",
+      "file": "props/proj_boba_rice.svg",
+      "category": "prop",
+      "weaponKey": null,
+      "star": 1,
+      "name": "Trân Châu & Cơm Cháy",
+      "evoLabel": "Chậm (Dính) / Nổ AOE",
+      "note": "Viên trân châu đường đen làm chậm & cục cơm cháy nổ lửa"
+    }
+  ]
+}

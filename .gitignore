@@ -1,0 +1,32 @@
+# Dependencies & toolcaches
+node_modules/
+.npm/
+.pnp.*
+
+# Build outputs
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Cloudflare / Wrangler local state & secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
+
+# Generated scratch / screenshots / logs
+outputs/
+scratch/
+*.log
+
+# IDE & Agent local files
+.vscode/
+.idea/
+.impeccable/
+.codex/
+.DS_Store
+Thumbs.db
+desktop.ini

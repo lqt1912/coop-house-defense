@@ -1,0 +1,22 @@
+{
+  "name": "coop-house-defense",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:worker": "npx wrangler dev",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p worker/tsconfig.json",
+    "test": "node tests/engine_and_api.test.mjs",
+    "db:migrate:local": "npx wrangler d1 migrations apply coop-house-defense-db --local",
+    "cf:setup": "npx wrangler d1 create coop-house-defense-db",
+    "cf:deploy": "npm run build && npx wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261123.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "wrangler": "^4.10.0"
+  }
+}
