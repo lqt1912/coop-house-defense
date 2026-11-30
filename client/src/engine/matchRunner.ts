@@ -321,7 +321,7 @@ export function handleRemotePartnerAction(action: MatchAction, senderName: strin
     const dmg = action.damage ?? 22;
     appState.match = {
       ...appState.match,
-      enemies: appState.match.enemies.map((e) => (e.id === target.id ? { ...e, hp: e.hp - dmg } : e)).filter((e) => e.hp > 0),
+      enemies: appState.match.enemies.map((e) => (e.id === target.id ? { ...e, hp: e.hp - dmg } : e)),
       totalDamageDealt: appState.match.totalDamageDealt + dmg,
     };
     vfx.partnerShots.push({ x0: origin.x, y0: origin.y, x1: target.x, y1: target.y, ageMs: 0, durMs: 210, color: ELEMENT_COLOR[el], element: el, size: 5 });
@@ -403,7 +403,13 @@ export function startBattleLoop(): void {
 
     const fixedStep = 20;
     let stateChanged = false;
-    while (accumSimMs >= fixedStep) {
+    const isVoteBlocking =
+      Boolean(appState.match.pendingVoteOptions && appState.match.pendingVoteOptions.length > 0) &&
+      appState.coopMode !== 'ONLINE_WS';
+    if (isVoteBlocking) {
+      accumSimMs = 0;
+    }
+    while (!isVoteBlocking && accumSimMs >= fixedStep) {
       accumSimMs -= fixedStep;
       const beforeWave = appState.match.wave;
       const beforePendingVote = Boolean(appState.match.pendingVoteOptions);
@@ -453,6 +459,16 @@ export function startBattleLoop(): void {
         } else if (ev.type === 'HOUSE_HIT') {
           playHouseHit();
           addTrauma(0.4);
+        } else if (ev.type === 'LEVEL_UP') {
+          playMerge(3);
+          vfx.rings.push({
+            x: 180,
+            y: 240,
+            maxR: 110,
+            color: CRAFT_COLORS.tamarindGold,
+            ageMs: 0,
+            durMs: 550,
+          });
         } else if (ev.type === 'BOSS_SKILL_CAST') {
           addTrauma(0.22);
         }
@@ -765,4 +781,11 @@ export function updateBattleDomHud(): void {
       ? t('combat:partnerRoom', { code: appState.activeRoomCode, name: appState.coopPartner.name })
       : appState.coopPartner.name,
   );
+  setText('hud-exp-lv', t('combat:expLevelBadge', { level: m.matchLevel }));
+  setText('hud-exp-text', t('combat:expBarLabel', { exp: m.matchExp, next: m.matchNextExp }));
+  const expFillEl = document.getElementById('hud-exp-fill');
+  if (expFillEl) {
+    const pct = Math.min(100, Math.round((m.matchExp / Math.max(1, m.matchNextExp)) * 100));
+    expFillEl.style.width = `${pct}%`;
+  }
 }

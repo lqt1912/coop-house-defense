@@ -66,6 +66,21 @@ export function getEnemyKillBounty(
   return 12 + Math.floor(wave * 1.5) + (chapterId - 1) * 2;
 }
 
+/** EXP required in-match to advance from `level` to `level + 1`. */
+export function getExpForNextLevel(level: number): number {
+  return 80 + Math.max(0, level - 1) * 85;
+}
+
+/** Match EXP awarded on enemy defeat to drive in-match tactical card drafts. */
+export function getEnemyKillExp(
+  enemy: Pick<EnemyEntity, 'isBoss' | 'isMiniSpawn' | 'armor' | 'isFlying'>
+): number {
+  if (enemy.isBoss) return 55;
+  if (enemy.isMiniSpawn) return 4;
+  if (enemy.armor > 0 || enemy.isFlying) return 16;
+  return 12;
+}
+
 /** Aggregates active tactical vote card multipliers and discounts. */
 export function getVoteModifiers(activeVoteCards: string[]): VoteModifiers {
   let atkMult = 1;

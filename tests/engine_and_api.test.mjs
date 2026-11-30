@@ -2469,4 +2469,94 @@ describe('6. v2.2 Unified 360x480 WU Geometry, Projectile Timing, Valibot & Vi/E
     assert.equal(dailyVi.daily.modifierCardId, dailyEn.daily.modifierCardId);
     assert.notEqual(dailyVi.daily.title, dailyEn.daily.title);
   });
+
+  it('tracks in-match kill EXP, levels up with queued card picks, and keeps FTUE cardless', () => {
+    const save = protocol.createDefaultSaveData(1_000_000);
+    let state = sim.createInitialMatchState({ matchSeed: 777, chapterId: 1, mode: 'CAMPAIGN' });
+    assert.equal(state.matchLevel, 1);
+    assert.equal(state.matchExp, 0);
+    assert.equal(state.matchNextExp, 80);
+
+    // 7 regular (7*12=84) + 1 boss (55) = 139 EXP -> Lv.2 + 59 EXP leftover
+    state.enemies = [
+      ...Array.from({ length: 7 }, (_, i) => ({
+        id: `exp_e${i}`,
+        defId: 'roach',
+        name: 'Gián',
+        svgPath: '/assets/enemies/enemy_roach.svg',
+        hp: 0,
+        maxHp: 50,
+        speed: 0.05,
+        armor: 0,
+        isBoss: false,
+        pathProgress: 0.2,
+        x: 100,
+        y: 100,
+        statuses: {},
+        stunUntilMs: 0,
+      })),
+      {
+        id: 'exp_boss',
+        defId: 'boss_cat',
+        name: 'Mèo',
+        svgPath: '/assets/enemies/boss_cat.svg',
+        hp: 0,
+        maxHp: 500,
+        speed: 0.03,
+        armor: 0,
+        isBoss: true,
+        pathProgress: 0.2,
+        x: 120,
+        y: 100,
+        statuses: {},
+        stunUntilMs: 0,
+      },
+    ];
+
+    const step1 = sim.stepSimulation(state, 50, save, 1000);
+    assert.equal(step1.state.matchLevel, 2);
+    assert.equal(step1.state.matchExp, 59);
+    assert.equal(step1.state.matchNextExp, sim.getExpForNextLevel(2));
+    assert.equal(step1.state.pendingVoteOptions?.length, 3);
+    assert.ok(step1.combatEvents.some((ev) => ev.type === 'LEVEL_UP' && ev.level === 2));
+
+    // Multiple level-ups in one step queue additional card prompts via pendingLevelUps
+    let multiState = { ...step1.state, pendingVoteOptions: undefined, pendingLevelUps: 0 };
+    multiState.enemies = Array.from({ length: 12 }, (_, i) => ({
+      id: `multi_${i}`,
+      defId: 'boss_cat',
+      name: 'Boss',
+      svgPath: '/assets/enemies/boss_cat.svg',
+      hp: 0,
+      maxHp: 500,
+      speed: 0.03,
+      armor: 0,
+      isBoss: true,
+      pathProgress: 0.2,
+      x: 100,
+      y: 100,
+      statuses: {},
+      stunUntilMs: 0,
+    }));
+    const step2 = sim.stepSimulation(multiState, 50, save, 2000);
+    assert.ok(step2.state.matchLevel >= 4);
+    assert.equal(step2.state.pendingVoteOptions?.length, 3);
+    assert.ok((step2.state.pendingLevelUps ?? 0) >= 1);
+
+    const pick1 = sim.applyMatchAction(
+      step2.state,
+      { type: 'VOTE_CARD', cardId: step2.state.pendingVoteOptions[0].id },
+      save,
+      2100,
+    );
+    assert.equal(pick1.ok, true);
+    assert.equal(pick1.state.pendingVoteOptions?.length, 3, 'Queued level-up should present next 3 cards immediately');
+
+    // FTUE stays free of mid-tutorial card interruptions
+    let ftue = sim.createInitialMatchState({ matchSeed: 99, chapterId: 1, mode: 'FTUE' });
+    ftue.enemies = multiState.enemies.slice(0, 3);
+    const ftueStep = sim.stepSimulation(ftue, 50, save, 1000);
+    assert.equal(ftueStep.state.matchLevel, 1);
+    assert.equal(ftueStep.state.pendingVoteOptions, undefined);
+  });
 });

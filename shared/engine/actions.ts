@@ -570,8 +570,17 @@ export function applyMatchAction(
       if (card.goldBonus) {
         next.gold = Math.max(0, next.gold + card.goldBonus);
       }
-      next.pendingVoteOptions = undefined;
-      next.voteRerolled = false;
+      if ((next.pendingLevelUps ?? 0) > 0) {
+        next.pendingLevelUps = (next.pendingLevelUps ?? 1) - 1;
+        next.pendingVoteOptions = pickVoteOptions(
+          next,
+          next.matchLevel * 131 + next.activeVoteCards.length * 37
+        );
+        next.voteRerolled = false;
+      } else {
+        next.pendingVoteOptions = undefined;
+        next.voteRerolled = false;
+      }
       next.lastEvent = getVoteCardText(card.id).title;
       return { state: next, ok: true };
     }
@@ -591,7 +600,7 @@ export function applyMatchAction(
       next.voteRerolled = true;
       next.pendingVoteOptions = pickVoteOptions(
         state,
-        0x9e3779b9,
+        0x9e3779b9 ^ ((state.matchLevel ?? 1) * 131),
         new Set(state.pendingVoteOptions.map((c) => c.id))
       );
       next.lastEvent = t('combat:rerolledToast');

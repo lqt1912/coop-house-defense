@@ -29,6 +29,8 @@ import type {
 import {
   calculateTowerDamage,
   getEnemyKillBounty,
+  getEnemyKillExp,
+  getExpForNextLevel,
   getVoteModifiers,
   STAR_SPD_MULT,
 } from './economy';
@@ -139,6 +141,9 @@ export function cleanupDefeatedEnemies(
           state.sharedUltimateGauge + (enemy.isBoss ? 25 : 4)
         );
       }
+      if (state.mode !== 'FTUE') {
+        state.matchExp += getEnemyKillExp(enemy);
+      }
       if (combatEvents) {
         combatEvents.push({
           type: 'ENEMY_KILLED',
@@ -155,6 +160,27 @@ export function cleanupDefeatedEnemies(
   }
 
   state.enemies = survivors;
+
+  if (state.mode !== 'FTUE') {
+    while (state.matchExp >= state.matchNextExp) {
+      state.matchExp -= state.matchNextExp;
+      state.matchLevel += 1;
+      state.matchNextExp = getExpForNextLevel(state.matchLevel);
+      state.pendingLevelUps = (state.pendingLevelUps ?? 0) + 1;
+      if (combatEvents) {
+        combatEvents.push({ type: 'LEVEL_UP', level: state.matchLevel });
+      }
+    }
+    if ((!state.pendingVoteOptions || state.pendingVoteOptions.length === 0) && (state.pendingLevelUps ?? 0) > 0) {
+      state.pendingLevelUps = (state.pendingLevelUps ?? 1) - 1;
+      state.pendingVoteOptions = pickVoteOptions(
+        state,
+        state.matchLevel * 131 + state.activeVoteCards.length * 37
+      );
+      state.voteRerolled = false;
+    }
+  }
+
   return { defeatedCount, bossDefeated };
 }
 
@@ -1149,10 +1175,6 @@ export function stepSimulation(
       next.isVictory = true;
       next.lastEvent = t('ui:victory');
     } else {
-      if (clearedWave % 5 === 0) {
-        next.pendingVoteOptions = pickVoteOptions(next);
-        next.voteRerolled = false;
-      }
       next.wave += 1;
       const incoming = spawnWaveEnemies(next);
       next.enemies = incoming;

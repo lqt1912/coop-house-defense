@@ -1,6 +1,7 @@
 import { CHAPTER_MAP, CLUTTER_PROPS } from '../data/chapters';
 import { BOARD_TOTAL_SLOTS } from '../protocol';
 import type { BoardCell, MatchMode, MatchState } from '../protocol';
+import { getExpForNextLevel } from './economy';
 import { computeDailyMenuConfig, getVnDayKeyShared } from './rng';
 
 export * from './rng';
@@ -66,6 +67,10 @@ export function createInitialMatchState(opts: {
     moveCooldownUntilMs: 0,
     reinforcementCooldownUntilMs: 0,
     sharedUltimateGauge: 0,
+    matchLevel: 1,
+    matchExp: 0,
+    matchNextExp: getExpForNextLevel(1),
+    pendingLevelUps: 0,
     activeVoteCards: daily ? [daily.modifierCardId] : [],
     board,
     reinforcements: [

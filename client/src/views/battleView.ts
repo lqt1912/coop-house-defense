@@ -171,6 +171,20 @@ export function renderBattleScreen(): string {
       </div>
 
       ${
+        m.mode !== 'FTUE'
+          ? `
+        <div class="battle-exp-strip">
+          <span id="hud-exp-lv" class="exp-lv-pill tabular-nums">${t('combat:expLevelBadge', { level: m.matchLevel })}</span>
+          <div class="exp-track" role="progressbar" aria-valuemin="0" aria-valuemax="${m.matchNextExp}" aria-valuenow="${m.matchExp}">
+            <div id="hud-exp-fill" class="exp-fill" style="width:${Math.min(100, Math.round((m.matchExp / Math.max(1, m.matchNextExp)) * 100))}%;"></div>
+          </div>
+          <span id="hud-exp-text" class="exp-label tabular-nums">${t('combat:expBarLabel', { exp: m.matchExp, next: m.matchNextExp })}</span>
+        </div>
+      `
+          : ''
+      }
+
+      ${
         m.mode === 'FTUE'
           ? `
         <div class="ftue-coach">
@@ -354,8 +368,8 @@ export function renderBattleScreen(): string {
         <div class="modal-overlay">
           <div class="modal-card" role="dialog" aria-modal="true" style="gap:10px;">
             <div style="text-align:center;">
-              <span class="pill" style="background:#BE123C;color:#FFFFFF;">${t('combat:voteHeader')}</span>
-              <div style="font-size:16px;font-weight:900;margin-top:4px;">${t('combat:voteTitle', { wave: m.wave })}</div>
+              <span class="pill" style="background:#BE123C;color:#FFFFFF;">${t('combat:levelUpHeader', { level: m.matchLevel })}</span>
+              <div style="font-size:16px;font-weight:900;margin-top:4px;">${t('combat:levelUpTitle')}</div>
             </div>
             ${m.pendingVoteOptions
               .map((card: VoteCardDef) => {

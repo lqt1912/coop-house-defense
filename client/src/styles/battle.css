@@ -34,6 +34,51 @@
   font-weight: 800;
 }
 
+.battle-exp-strip {
+  background: #2A1509;
+  border-bottom: 2px solid #3B2010;
+  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.exp-lv-pill {
+  background: #F59E0B;
+  color: #3B2010;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.exp-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: #1A0C05;
+  border: 1.5px solid #78350F;
+  overflow: hidden;
+  min-width: 50px;
+}
+
+.exp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #F59E0B 0%, #FDE047 100%);
+  border-radius: 999px;
+  transition: width 0.18s ease-out;
+}
+
+.exp-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #FDE68A;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .unified-arena-wrap {
   position: relative;
   width: 100%;
@@ -405,7 +450,11 @@
   }
 
   .unified-arena-wrap {
-    min-height: 245px;
+    min-height: 226px;
+  }
+
+  .exp-label {
+    font-size: 8.5px;
   }
 
   .coop-mid-bar {

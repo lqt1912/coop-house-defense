@@ -173,7 +173,8 @@ export type CombatEvent =
   | { type: 'BOSS_TELEGRAPH'; enemyId: string; x: number; y: number; hintKey: string }
   | { type: 'BOSS_SKILL_CAST'; enemyId: string; skillKey: string }
   | { type: 'BOSS_SKILL_INTERRUPTED'; enemyId: string; x: number; y: number }
-  | { type: 'HOUSE_HIT'; damage: number; remainingHp: number };
+  | { type: 'HOUSE_HIT'; damage: number; remainingHp: number }
+  | { type: 'LEVEL_UP'; level: number };
 
 export interface ShotEvent {
   fromSlotIndex: number;
@@ -230,6 +231,10 @@ export interface MatchState {
   moveCooldownUntilMs: number;
   reinforcementCooldownUntilMs: number;
   sharedUltimateGauge: number;
+  matchLevel: number;
+  matchExp: number;
+  matchNextExp: number;
+  pendingLevelUps?: number;
   activeVoteCards: string[];
   pendingVoteOptions?: VoteCardDef[];
   voteRerolled?: boolean;
