@@ -1,3 +1,6 @@
+import { getMapLayout } from '@shared/data/maps';
+import { screenToWorld } from '@shared/engine/simulation';
+import { t } from '@shared/i18n';
 import type { MatchAction } from '@shared/protocol';
 import { playButton } from '../audio/sfx';
 import {
@@ -138,7 +141,7 @@ export function createBattleInputController(cb: BattleInputCallbacks) {
     if (!appState.match) return;
     const slot = appState.match.reinforcements[slotIdx];
     if (!slot.tower) {
-      showToast('Ô Viện Trợ trống, chờ đồng đội gửi trụ (25s)!');
+      showToast(t('errors:REINFORCE_EMPTY'));
       return;
     }
     appState.selectedBoardIdx = null;
@@ -225,7 +228,20 @@ export function createBattleInputController(cb: BattleInputCallbacks) {
     clearDropHighlights();
     dragState.hoverBoardIdx = null;
     const hit = document.elementFromPoint(e.clientX, e.clientY);
-    const tileEl = hit?.closest('[data-board-idx]');
+    let tileEl = hit?.closest('[data-board-idx]') as Element | null;
+    if (!tileEl) {
+      const wrap = document.querySelector('.unified-arena-wrap');
+      if (wrap) {
+        const wr = wrap.getBoundingClientRect();
+        const wp = screenToWorld(appState.viewportTransform, e.clientX - wr.left, e.clientY - wr.top);
+        const br = getMapLayout(appState.match.chapterId).playerBoardRect;
+        if (wp.x >= br.x && wp.x <= br.x + br.w && wp.y >= br.y && wp.y <= br.y + br.h) {
+          const col = Math.min(4, Math.max(0, Math.floor(((wp.x - br.x) / br.w) * 5)));
+          const row = Math.min(2, Math.max(0, Math.floor(((wp.y - br.y) / br.h) * 3)));
+          tileEl = document.querySelector(`[data-board-idx="${row * 5 + col}"]`);
+        }
+      }
+    }
     if (!tileEl) return;
 
     const targetIdx = Number(tileEl.getAttribute('data-board-idx'));

@@ -1,3 +1,6 @@
+import { worldToScreen } from '@shared/engine/spline';
+import type { ViewportTransform } from '@shared/protocol';
+
 export interface Particle {
   x: number;
   y: number;
@@ -70,7 +73,7 @@ export function spawnBurst(
   y: number,
   color: string,
   count: number,
-  speed = 0.24,
+  speedWuPerSec = 82,
 ): void {
   const safeCount = Math.max(1, Math.min(32, count));
   for (let i = 0; i < safeCount; i++) {
@@ -78,18 +81,22 @@ export function spawnBurst(
       particles.shift();
     }
     const ang = (Math.PI * 2 * i) / safeCount + (Math.random() - 0.5) * 0.45;
-    const spd = speed * (0.55 + Math.random() * 0.85);
+    const spd = speedWuPerSec * (0.55 + Math.random() * 0.85);
     particles.push({
       x,
       y,
       vx: Math.cos(ang) * spd,
-      vy: Math.sin(ang) * spd - 0.04,
-      size: 2.2 + Math.random() * 2.8,
+      vy: Math.sin(ang) * spd - 14,
+      size: 2.4 + Math.random() * 2.8,
       color,
       ageMs: 0,
-      durMs: 280 + Math.random() * 220,
+      durMs: 300 + Math.random() * 220,
     });
   }
+}
+
+export function getActiveParticles(): readonly Particle[] {
+  return particles;
 }
 
 export function stepJuice(dtMs: number, reduceMotion = false): JuiceFrameOutput {
@@ -107,7 +114,7 @@ export function stepJuice(dtMs: number, reduceMotion = false): JuiceFrameOutput 
     }
     p.x += p.vx * dtSec;
     p.y += p.vy * dtSec;
-    p.vy += 0.35 * dtSec;
+    p.vy += 120 * dtSec;
     p.vx *= Math.max(0, 1 - 2.4 * dtSec);
   }
 
@@ -126,19 +133,19 @@ export function stepJuice(dtMs: number, reduceMotion = false): JuiceFrameOutput 
 
 export function renderParticles(
   ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
+  vt: ViewportTransform,
 ): void {
   if (particles.length === 0) return;
   for (const p of particles) {
     const life = Math.max(0, 1 - p.ageMs / p.durMs);
-    const radius = Math.max(1.2, p.size * life);
+    const radius = Math.max(1.2, p.size * vt.scale * life);
+    const sp = worldToScreen(vt, p.x, p.y);
     ctx.globalAlpha = life;
     ctx.fillStyle = p.color;
     ctx.strokeStyle = '#3B2010';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(p.x * w, p.y * h, radius, 0, Math.PI * 2);
+    ctx.arc(sp.x, sp.y, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }

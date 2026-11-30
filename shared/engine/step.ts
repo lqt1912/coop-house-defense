@@ -1,4 +1,9 @@
-import { findReaction, FUSION_MAP, WEAPON_MAP } from '../data/weapons';
+import {
+  RANGE_PX_TO_WU,
+  TOWER_WINDUP_MS,
+} from '../constants';
+import { findReaction } from '../data/weapons';
+import { getChapterText, t } from '../i18n';
 import {
   BOARD_COLS,
   BOARD_TOTAL_SLOTS,
@@ -9,43 +14,49 @@ import type {
   AnyTowerId,
   BoardCell,
   ChapterDef,
+  CombatEvent,
   ElementType,
   EnemyEntity,
-  FusionId,
   MatchState,
   OccupiedCell,
+  PathLut,
   PlayerSaveData,
   ReactionDef,
   ReactionEvent,
   ReinforcementSlot,
   ShotEvent,
-  WeaponId,
 } from '../protocol';
 import {
   calculateTowerDamage,
   getEnemyKillBounty,
   getVoteModifiers,
-  STAR_ATK_MULT,
   STAR_SPD_MULT,
 } from './economy';
-import { getEnemyGaitAndCornerMult, getSlotPosition, interpolateWaypoints } from './pathing';
+import { spawnHazardFromTower, stepHazards } from './hazards';
+import { getEnemyGaitAndCornerMult } from './pathing';
+import { advanceProjectiles } from './projectiles';
 import { mulberry32 } from './rng';
+import {
+  buildChapterLuts,
+  getSlotPosition,
+  samplePathAtDistance,
+} from './spline';
 import {
   getChapterForState,
   isBreatherWave,
   pickVoteOptions,
   spawnWaveEnemies,
 } from './waves';
+import {
+  buildCcPayload,
+  createTowerProjectile,
+  getTowerStats,
+  getWeaponDeliveryMode,
+  PURE_MELEE_IDS,
+} from './weapons';
 
-const RANGE_PX_NORM_DIVISOR = 255;
 const ELEMENT_AURA_DURATION_MS = 4000;
-const PURE_MELEE_IDS = new Set<AnyTowerId>([
-  'duster',
-  'pan',
-  'teddy',
-  'soap',
-  'toothbrush',
-]);
+const MAX_SHOTS_PER_STEP = 6;
 
 export interface StepResult {
   state: MatchState;
@@ -54,6 +65,7 @@ export interface StepResult {
   reactions: ReactionDef[];
   shotEvents: ShotEvent[];
   reactionEvents: ReactionEvent[];
+  combatEvents: CombatEvent[];
   defeatedCount: number;
   bossDefeated: boolean;
   houseHpLost: number;
@@ -93,13 +105,20 @@ export function cloneMatchState(state: MatchState): MatchState {
       cloneReinforcement(state.reinforcements[1]),
     ],
     enemies: state.enemies.map(cloneEnemy),
+    projectiles: (state.projectiles ?? []).map((p) => ({
+      ...p,
+      visitedEnemyIds: [...p.visitedEnemyIds],
+      ccPayload: p.ccPayload ? { ...p.ccPayload } : undefined,
+    })),
+    hazards: (state.hazards ?? []).map((h) => ({ ...h })),
   };
 }
 
 /** Removes enemies at <= 0 HP, awarding wave/chapter bounties and optional ultimate charge. */
 export function cleanupDefeatedEnemies(
   state: MatchState,
-  chargeUlt = true
+  chargeUlt = true,
+  combatEvents?: CombatEvent[]
 ): { defeatedCount: number; bossDefeated: boolean } {
   const survivors: EnemyEntity[] = [];
   let defeatedCount = 0;
@@ -112,12 +131,23 @@ export function cleanupDefeatedEnemies(
       if (enemy.isBoss) {
         bossDefeated = true;
       }
-      state.gold += getEnemyKillBounty(enemy, state.wave, state.chapterId);
+      const bounty = getEnemyKillBounty(enemy, state.wave, state.chapterId);
+      state.gold += bounty;
       if (chargeUlt) {
         state.sharedUltimateGauge = Math.min(
           100,
           state.sharedUltimateGauge + (enemy.isBoss ? 25 : 4)
         );
+      }
+      if (combatEvents) {
+        combatEvents.push({
+          type: 'ENEMY_KILLED',
+          enemyId: enemy.id,
+          x: enemy.x,
+          y: enemy.y,
+          bountyGold: bounty,
+          isBoss: enemy.isBoss,
+        });
       }
     } else {
       survivors.push(enemy);
@@ -185,11 +215,11 @@ export function applyElementalHit(
   }
 
   if (triggered.splashRadius && triggered.splashRadius > 0) {
-    const splashNorm = triggered.splashRadius / RANGE_PX_NORM_DIVISOR;
+    const splashWu = triggered.splashRadius * RANGE_PX_TO_WU;
     for (const other of allEnemies) {
       if (other.id === target.id || other.hp <= 0 || other.pathProgress < 0) continue;
       const dist = Math.hypot(other.x - target.x, other.y - target.y);
-      if (dist <= splashNorm) {
+      if (dist <= splashWu) {
         const splashDmg = baseDamage * 0.75 * reactionDmgMult;
         other.hp -= splashDmg;
         extraTotal += splashDmg;
@@ -204,82 +234,6 @@ export function applyElementalHit(
   }
 
   return extraTotal;
-}
-
-function getTowerStats(
-  tower: OccupiedCell,
-  save: PlayerSaveData
-): {
-  baseAtk: number;
-  attackSpeed: number;
-  rangePx: number;
-  critChance: number;
-  critMult: number;
-  element: ElementType;
-  aoeRadiusPx: number;
-  chainTargets: number;
-  gearAtkPct: number;
-  gearSpdPct: number;
-  masteryLevel: number;
-} {
-  let gearAtkPct = 0;
-  let gearSpdPct = 0;
-  for (const item of save.gear) {
-    if (item.equippedTo === tower.towerId) {
-      gearAtkPct += item.atkBonusPct;
-      gearSpdPct += item.speedBonusPct;
-    }
-  }
-  const progress = save.weapons[tower.towerId];
-  const masteryLevel = progress ? Math.floor(progress.masteryXp / 100) : 0;
-
-  if (tower.stars === 4) {
-    const fusion = FUSION_MAP[tower.towerId as FusionId];
-    if (fusion) {
-      const fusionAoe =
-        fusion.id === 'blackhole_pot'
-          ? 125
-          : fusion.id === 'thunder_bath'
-            ? 130
-            : 95;
-      const fusionChains =
-        fusion.id === 'kitchen_reactor'
-          ? 6
-          : fusion.id === 'toy_train'
-            ? 5
-            : 4;
-      const fusionCritMult = fusion.id === 'parent_combo' ? 3.2 : 2.2;
-      return {
-        baseAtk: fusion.baseAtk,
-        attackSpeed: fusion.attackSpeed,
-        rangePx: fusion.rangePx,
-        critChance: fusion.id === 'parent_combo' ? 0.35 : 0.25,
-        critMult: fusionCritMult,
-        element: fusion.element,
-        aoeRadiusPx: fusionAoe,
-        chainTargets: fusionChains,
-        gearAtkPct,
-        gearSpdPct,
-        masteryLevel,
-      };
-    }
-  }
-
-  const weapon = WEAPON_MAP[tower.towerId as WeaponId] ?? WEAPON_MAP.duck;
-  const starForm = weapon.starForms[Math.min(2, Math.max(0, tower.stars - 1))];
-  return {
-    baseAtk: weapon.baseAtk,
-    attackSpeed: weapon.attackSpeed,
-    rangePx: starForm.attackRangePx,
-    critChance: weapon.critChance,
-    critMult: weapon.critMult,
-    element: weapon.element,
-    aoeRadiusPx: weapon.aoeRadiusPx ?? 0,
-    chainTargets: weapon.chainTargets ?? 1,
-    gearAtkPct,
-    gearSpdPct,
-    masteryLevel,
-  };
 }
 
 function getAdjacentSpeedBonus(
@@ -383,33 +337,69 @@ function triggerBossSkills(
   next: MatchState,
   chapter: ChapterDef,
   currentMs: number,
+  dtMs: number,
+  luts: PathLut[],
   hasVacuum: boolean,
   hasPanOrSpeaker: boolean,
-  hasFan: boolean
+  hasFan: boolean,
+  combatEvents: CombatEvent[]
 ): void {
   const bossSpawns: EnemyEntity[] = [];
+  const chText = getChapterText(chapter.id);
 
   for (const enemy of next.enemies) {
-    if (
-      !enemy.isBoss ||
-      enemy.isMiniSpawn ||
-      enemy.hp <= 0 ||
-      enemy.pathProgress < 0 ||
-      currentMs < enemy.stunUntilMs ||
-      currentMs < (enemy.bossSkillCooldownMs ?? 6000)
-    ) {
+    if (!enemy.isBoss || enemy.isMiniSpawn || enemy.hp <= 0 || enemy.pathProgress < 0) {
+      continue;
+    }
+    const cd = enemy.bossSkillCooldownMs ?? 6000;
+
+    // 3s boss skill telegraph window
+    if (currentMs >= cd - 3000 && currentMs < cd) {
+      if (currentMs < enemy.stunUntilMs) {
+        enemy.bossSkillCooldownMs = currentMs + 3000;
+        combatEvents.push({
+          type: 'BOSS_SKILL_INTERRUPTED',
+          enemyId: enemy.id,
+          x: enemy.x,
+          y: enemy.y,
+        });
+        continue;
+      }
+      if (currentMs - dtMs < cd - 3000) {
+        combatEvents.push({
+          type: 'BOSS_TELEGRAPH',
+          enemyId: enemy.id,
+          x: enemy.x,
+          y: enemy.y,
+          hintKey: chText.bossHint,
+        });
+      }
+      continue;
+    }
+
+    if (currentMs < enemy.stunUntilMs || currentMs < cd) {
       continue;
     }
 
     enemy.bossSkillCooldownMs = currentMs + 6000;
+    combatEvents.push({
+      type: 'BOSS_SKILL_CAST',
+      enemyId: enemy.id,
+      skillKey: `ch_${chapter.id}_boss`,
+    });
     const skillRng = mulberry32(
       next.matchSeed ^ Math.floor(currentMs) ^ (next.wave * 313)
     );
 
     if (chapter.id === 1) {
+      const lut = luts[enemy.laneIndex ?? 0] ?? luts[0];
       const miniHp = Math.max(40, Math.round(enemy.maxHp * 0.16));
-      const miniProgress = Math.max(0, enemy.pathProgress - 0.03);
-      const miniPos = interpolateWaypoints(chapter.waypoints, miniProgress);
+      const miniDistWu = Math.max(
+        0,
+        (enemy.distWu ?? enemy.pathProgress * lut.totalLengthWu) - 18
+      );
+      const miniProgress = lut.totalLengthWu > 0 ? miniDistWu / lut.totalLengthWu : 0;
+      const miniPos = samplePathAtDistance(lut, miniDistWu);
       bossSpawns.push({
         id: `mini_${enemy.id}_${Math.floor(currentMs)}`,
         defId: 'roach',
@@ -422,12 +412,14 @@ function triggerBossSkills(
         isBoss: false,
         isMiniSpawn: true,
         pathProgress: miniProgress,
+        laneIndex: enemy.laneIndex ?? 0,
+        distWu: miniDistWu,
         x: miniPos.x,
         y: miniPos.y,
         statuses: {},
         stunUntilMs: 0,
       });
-      next.lastEvent = 'Boss Mèo Mướp ăn vạ gọi Mèo Con!';
+      next.lastEvent = `${chText.bossName}: ${chText.bossHint}`;
     }
 
     if (chapter.id >= 2 && !hasVacuum) {
@@ -443,7 +435,7 @@ function triggerBossSkills(
         const pickedCell = next.board[pick];
         if (pickedCell?.kind === 'TOWER') {
           pickedCell.lockedUntilMs = currentMs + 4000;
-          next.lastEvent = 'Boss khóa 1 trụ trong 4s (Cần Máy Hút Bụi)!';
+          next.lastEvent = `${chText.bossName}: ${chText.bossHint}`;
         }
       }
     }
@@ -459,7 +451,7 @@ function triggerBossSkills(
         const pickedCell = next.board[pick];
         if (pickedCell?.kind === 'TOWER') {
           pickedCell.wetUntilMs = currentMs + 4000;
-          next.lastEvent = 'Boss gây ẩm ướt -50% tốc đánh (Cần Chảo/Loa/Quạt)!';
+          next.lastEvent = `${chText.bossName}: ${chText.bossHint}`;
         }
       }
     }
@@ -473,36 +465,51 @@ function triggerBossSkills(
 function advanceEnemies(
   next: MatchState,
   chapter: ChapterDef,
+  luts: PathLut[],
   dtMs: number,
-  currentMs: number
+  currentMs: number,
+  blockedEnemyIds: Set<string>,
+  combatEvents: CombatEvent[]
 ): number {
   const hpBefore = next.houseHp;
   const remainingEnemies: EnemyEntity[] = [];
 
   for (const enemy of next.enemies) {
-    if (currentMs >= enemy.stunUntilMs) {
-      let slowFactor = 1;
+    const laneIdx = enemy.laneIndex ?? 0;
+    const lut = luts[laneIdx] ?? luts[0];
+    const totalLen = Math.max(1, lut.totalLengthWu);
+
+    if (currentMs >= enemy.stunUntilMs && !blockedEnemyIds.has(enemy.id)) {
+      let slowFactor =
+        enemy.slowUntilMs && currentMs < enemy.slowUntilMs ? (enemy.slowFactor ?? 1) : 1;
       if (enemy.statuses.SPICE && currentMs < enemy.statuses.SPICE) slowFactor *= 0.6;
       if (enemy.statuses.COLD && currentMs < enemy.statuses.COLD) slowFactor *= 0.72;
       if (enemy.statuses.SOUND && currentMs < enemy.statuses.SOUND) slowFactor *= 0.85;
+      slowFactor = Math.max(0.25, slowFactor);
+
       const gaitCornerMult = getEnemyGaitAndCornerMult(chapter.waypoints, enemy, currentMs);
-      enemy.pathProgress += enemy.speed * gaitCornerMult * slowFactor * (dtMs / 1000);
+      const curDist = enemy.distWu ?? enemy.pathProgress * totalLen;
+      const nextDist = curDist + enemy.speed * totalLen * gaitCornerMult * slowFactor * (dtMs / 1000);
+      enemy.distWu = nextDist;
+      enemy.pathProgress = nextDist / totalLen;
     }
 
     if (enemy.pathProgress >= 1) {
-      next.houseHp = Math.max(0, next.houseHp - (enemy.isBoss ? 5 : 1));
+      const dmg = enemy.isBoss ? 5 : 1;
+      next.houseHp = Math.max(0, next.houseHp - dmg);
+      combatEvents.push({
+        type: 'HOUSE_HIT',
+        damage: dmg,
+        remainingHp: next.houseHp,
+      });
       continue;
     }
 
+    const curDist = enemy.distWu ?? enemy.pathProgress * totalLen;
     const pos =
-      enemy.speed > 0
-        ? interpolateWaypoints(
-            chapter.waypoints,
-            Math.max(0, enemy.pathProgress),
-            enemy.id,
-            enemy.defId
-          )
-        : interpolateWaypoints(chapter.waypoints, Math.max(0, enemy.pathProgress));
+      enemy.speed > 0 && curDist >= 0
+        ? samplePathAtDistance(lut, curDist, enemy.id, enemy.defId)
+        : samplePathAtDistance(lut, Math.max(0, curDist));
     enemy.x = pos.x;
     enemy.y = pos.y;
 
@@ -519,7 +526,315 @@ function advanceEnemies(
   return Math.max(0, hpBefore - next.houseHp);
 }
 
-/** Advances deterministic match simulation by dtMs milliseconds. */
+function executeTowerShot(params: {
+  next: MatchState;
+  cell: OccupiedCell;
+  slotIdx: number;
+  towerPos: { x: number; y: number };
+  inRange: EnemyEntity[];
+  stats: ReturnType<typeof getTowerStats>;
+  baseShotDamage: number;
+  luts: PathLut[];
+  voteMods: ReturnType<typeof getVoteModifiers>;
+  hasLv5Ledger: boolean;
+  currentMs: number;
+  nextElapsed: number;
+  shotCounter: number;
+  reactions: ReactionDef[];
+  reactionEvents: ReactionEvent[];
+  shotEvents: ShotEvent[];
+  combatEvents: CombatEvent[];
+}): void {
+  const {
+    next,
+    cell,
+    slotIdx,
+    towerPos,
+    inRange,
+    stats,
+    baseShotDamage,
+    luts,
+    voteMods,
+    hasLv5Ledger,
+    currentMs,
+    nextElapsed,
+    shotCounter,
+    reactions,
+    reactionEvents,
+    shotEvents,
+    combatEvents,
+  } = params;
+
+  const lv = cell.level;
+  cell.shotsFiredCount = (cell.shotsFiredCount ?? 0) + 1;
+  const shotOrdinal = cell.shotsFiredCount;
+
+  const sortedTargets = sortTargetsByPriority(inRange, cell.targetPriority);
+
+  let maxTargets = stats.chainTargets + voteMods.extraChainTargets;
+  if (cell.towerId === 'duck' && lv >= 10 && cell.stars >= 3) {
+    maxTargets = Math.max(maxTargets, 4 + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'sandal' && lv >= 15 && cell.stars >= 3) {
+    maxTargets = Math.max(maxTargets, 2 + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'fan' && lv >= 10) {
+    maxTargets = Math.max(maxTargets, 2 + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'pan' && lv >= 5) {
+    maxTargets = Math.max(maxTargets, 3 + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'microwave' && lv >= 5) {
+    maxTargets = Math.max(maxTargets, 5 + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'tp_roll' && lv >= 5) {
+    maxTargets = Math.max(maxTargets, 2 + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'rc_car') {
+    maxTargets = Math.max(maxTargets, (lv >= 5 ? 4 : 3) + voteMods.extraChainTargets);
+  } else if (cell.towerId === 'spinner') {
+    maxTargets = Math.max(maxTargets, 5 + voteMods.extraChainTargets);
+  }
+
+  const primaryTargets = sortedTargets.slice(0, Math.max(1, maxTargets));
+  const shotRng = mulberry32(
+    next.matchSeed ^ Math.floor(nextElapsed) ^ (slotIdx * 53) ^ (shotCounter * 19)
+  );
+
+  // Instant pull aura for Vacuum / Blackhole Pot on attack trigger
+  if (
+    (cell.towerId === 'vacuum' || cell.towerId === 'blackhole_pot') &&
+    primaryTargets.length > 0
+  ) {
+    const anchor = primaryTargets[0];
+    const lut = luts[anchor.laneIndex ?? 0] ?? luts[0];
+    const anchorDist = anchor.distWu ?? anchor.pathProgress * lut.totalLengthWu;
+    for (const other of inRange) {
+      if (other.id === anchor.id) continue;
+      const cur = other.distWu ?? other.pathProgress * lut.totalLengthWu;
+      const nextDist = cur + (anchorDist - cur) * 0.25;
+      other.distWu = nextDist;
+      other.pathProgress = lut.totalLengthWu > 0 ? nextDist / lut.totalLengthWu : other.pathProgress;
+    }
+  }
+
+  const delivery = getWeaponDeliveryMode(cell.towerId);
+  if (!next.projectiles) next.projectiles = [];
+  if (!next.hazards) next.hazards = [];
+
+  if (cell.towerId === 'piggy') {
+    next.gold += lv >= 5 ? 5 : 3;
+  }
+
+  let targetIdx = 0;
+  for (const target of primaryTargets) {
+    const isCrit = shotRng() < stats.critChance;
+    let effectiveCritMult = stats.critMult;
+    if (cell.towerId === 'sandal' && lv >= 5) {
+      effectiveCritMult = Math.max(effectiveCritMult, 2.15);
+    }
+
+    let dmgMult = isCrit ? effectiveCritMult : 1;
+    if (cell.towerId === 'sandal' && lv >= 10 && shotRng() < 0.2) {
+      dmgMult *= 2;
+    }
+    if (cell.towerId === 'duck' && lv >= 15 && currentMs < target.stunUntilMs) {
+      dmgMult *= 1.8;
+    }
+    if (cell.towerId === 'spray' && target.isFlying) {
+      dmgMult *= lv >= 10 ? 1.75 : 1.5;
+    }
+    if (cell.towerId === 'pan' && lv >= 15 && targetIdx > 0) {
+      dmgMult *= 1 + 0.15 * targetIdx;
+    }
+    if (cell.towerId === 'spinner' && lv >= 10 && targetIdx > 0) {
+      dmgMult *= 1 + 0.08 * targetIdx;
+    }
+    if (target.bossDebtMarked || cell.towerId === 'ledger') {
+      dmgMult *= hasLv5Ledger || (cell.towerId === 'ledger' && lv >= 5) ? 1.28 : 1.18;
+    }
+
+    const effectiveArmor =
+      (cell.towerId === 'microwave' && lv >= 15) ||
+      (cell.towerId === 'induction' && lv >= 10)
+        ? target.armor * 0.6
+        : target.armor;
+    const armorFactor = Math.max(0.25, 1 - Math.max(0, effectiveArmor) / 100);
+    const finalDmg = baseShotDamage * dmgMult * armorFactor;
+
+    let effectiveAoeWu = stats.aoeRadiusWu;
+    if (cell.towerId === 'cooker' && lv >= 15) {
+      effectiveAoeWu *= 1.35;
+    } else if (cell.towerId === 'duster' && lv >= 5) {
+      effectiveAoeWu *= 1.25;
+    }
+
+    if (delivery.mode === 'INSTANT_MELEE_CONE' || delivery.mode === 'INSTANT_BEAM') {
+      target.hp -= finalDmg;
+      next.totalDamageDealt += finalDmg;
+
+      if (cell.towerId === 'duster' && lv >= 10 && isCrit) {
+        const lut = luts[target.laneIndex ?? 0] ?? luts[0];
+        const d = Math.max(0, (target.distWu ?? target.pathProgress * lut.totalLengthWu) - 20);
+        target.distWu = d;
+        target.pathProgress = lut.totalLengthWu > 0 ? d / lut.totalLengthWu : target.pathProgress;
+      } else if (cell.towerId === 'toothbrush') {
+        target.armor = Math.max(0, target.armor - (lv >= 5 ? 4 : 3));
+      } else if (cell.towerId === 'shower') {
+        const lut = luts[target.laneIndex ?? 0] ?? luts[0];
+        const pushWu = lv >= 5 ? 14 : 9;
+        const d = Math.max(0, (target.distWu ?? target.pathProgress * lut.totalLengthWu) - pushWu);
+        target.distWu = d;
+        target.pathProgress = lut.totalLengthWu > 0 ? d / lut.totalLengthWu : target.pathProgress;
+      } else if (cell.towerId === 'kitchen_reactor') {
+        target.armor = Math.max(0, Math.floor(target.armor * 0.75));
+      }
+
+      if (effectiveAoeWu > 0) {
+        const splashRatio = 0.55;
+        for (const other of inRange) {
+          if (other.id === target.id || other.hp <= 0) continue;
+          if (Math.hypot(other.x - target.x, other.y - target.y) <= effectiveAoeWu) {
+            const splashDmg = finalDmg * splashRatio;
+            other.hp -= splashDmg;
+            next.totalDamageDealt += splashDmg;
+          }
+        }
+      }
+
+      const beforeLen = reactions.length;
+      const reactionDmg = applyElementalHit(
+        target,
+        stats.element,
+        finalDmg,
+        next.enemies,
+        currentMs,
+        reactions,
+        reactionEvents,
+        voteMods.reactionDmgMult
+      );
+      next.totalDamageDealt += reactionDmg;
+      for (let ri = beforeLen; ri < reactions.length; ri += 1) {
+        combatEvents.push({
+          type: 'REACTION_TRIGGERED',
+          reactionId: reactions[ri].id,
+          reaction: reactions[ri],
+          x: target.x,
+          y: target.y,
+        });
+      }
+
+      if (delivery.mode === 'INSTANT_BEAM') {
+        combatEvents.push({
+          type: 'BEAM_TICK',
+          fromX: towerPos.x,
+          fromY: towerPos.y,
+          toX: target.x,
+          toY: target.y,
+          element: stats.element,
+          damage: Math.round(finalDmg),
+        });
+      } else {
+        combatEvents.push({
+          type: 'PROJECTILE_IMPACT',
+          x: target.x,
+          y: target.y,
+          enemyId: target.id,
+          damage: Math.round(finalDmg),
+          isCrit,
+          element: stats.element,
+          aoeRadiusWu: effectiveAoeWu,
+        });
+      }
+    } else if (delivery.mode === 'HAZARD' && delivery.hazardKind !== 'LEGO_MINI') {
+      const hazardId = `h_${Math.floor(nextElapsed)}_${slotIdx}_${shotOrdinal}_${targetIdx}`;
+      if (next.hazards.length >= 24) {
+        next.hazards.shift();
+      }
+      next.hazards.push(
+        spawnHazardFromTower({
+          id: hazardId,
+          hazardKind: delivery.hazardKind,
+          slotIndex: slotIdx,
+          target,
+          luts,
+          damage: finalDmg,
+          element: stats.element,
+          currentMs,
+        })
+      );
+      combatEvents.push({
+        type: 'PROJECTILE_FIRED',
+        projectileId: hazardId,
+        slotIndex: slotIdx,
+        fromX: towerPos.x,
+        fromY: towerPos.y,
+        element: stats.element,
+      });
+    } else {
+      // Projectile mode (including LEGO_MINI ally homing micro-darts)
+      const projKind = delivery.mode === 'PROJECTILE' ? delivery.kind : 'HOMING';
+      const speedWu = delivery.mode === 'PROJECTILE' ? delivery.speedWuPerSec : 360;
+      const projId = `p_${Math.floor(nextElapsed)}_${slotIdx}_${shotOrdinal}_${targetIdx}`;
+      const ccPayload = buildCcPayload(cell.towerId, cell.stars, lv, isCrit, shotOrdinal);
+      const chainRem = projKind === 'CHAIN' ? Math.max(0, maxTargets - 1) : 0;
+
+      next.projectiles.push(
+        createTowerProjectile({
+          id: projId,
+          kind: projKind,
+          slotIndex: slotIdx,
+          towerId: cell.towerId,
+          element: stats.element,
+          origin: towerPos,
+          target,
+          damage: finalDmg,
+          isCrit,
+          aoeRadiusWu: effectiveAoeWu,
+          chainRemaining: chainRem,
+          speedWuPerSec: speedWu,
+          ccPayload,
+          elapsedMs: nextElapsed,
+        })
+      );
+
+      combatEvents.push({
+        type: 'PROJECTILE_FIRED',
+        projectileId: projId,
+        slotIndex: slotIdx,
+        fromX: towerPos.x,
+        fromY: towerPos.y,
+        element: stats.element,
+      });
+
+      // Chain weapon fires 1 physical arcing orb that bounces in advanceProjectiles
+      if (projKind === 'CHAIN') {
+        shotEvents.push({
+          fromSlotIndex: slotIdx,
+          toEnemyId: target.id,
+          toX: target.x,
+          toY: target.y,
+          element: stats.element,
+          towerId: cell.towerId,
+          damage: Math.round(finalDmg),
+          isCrit,
+          aoeRadiusNorm: effectiveAoeWu > 0 ? effectiveAoeWu : undefined,
+        });
+        break;
+      }
+    }
+
+    shotEvents.push({
+      fromSlotIndex: slotIdx,
+      toEnemyId: target.id,
+      toX: target.x,
+      toY: target.y,
+      element: stats.element,
+      towerId: cell.towerId,
+      damage: Math.round(finalDmg),
+      isCrit,
+      aoeRadiusNorm: effectiveAoeWu > 0 ? effectiveAoeWu : undefined,
+    });
+
+    targetIdx += 1;
+  }
+}
+
+/** Advances deterministic match simulation by dtMs milliseconds in 360x480 WU. */
 export function stepSimulation(
   state: MatchState,
   dtMs: number,
@@ -532,6 +847,7 @@ export function stepSimulation(
       reactions: [],
       shotEvents: [],
       reactionEvents: [],
+      combatEvents: [],
       defeatedCount: 0,
       bossDefeated: false,
       houseHpLost: 0,
@@ -546,9 +862,11 @@ export function stepSimulation(
 
   const currentMs = nowMs ?? nextElapsed;
   const chapter = getChapterForState(next);
+  const luts = buildChapterLuts(chapter.id, next.wave);
   const reactions: ReactionDef[] = [];
   const shotEvents: ShotEvent[] = [];
   const reactionEvents: ReactionEvent[] = [];
+  const combatEvents: CombatEvent[] = [];
   let spawnedWave: number | undefined;
   let clearedWave: number | undefined;
   let bossSpawned = false;
@@ -579,8 +897,10 @@ export function stepSimulation(
     (c) => c?.kind === 'TOWER' && c.towerId === 'ledger' && c.level >= 5
   );
 
+  // 1. Environmental chapter hazards & debuff expiry
   applyEnvironmentalHazards(next, chapter, prevElapsed, nextElapsed, currentMs, hasFan);
 
+  // 2. Tower windup, cadence & firing into projectiles / hazards / beams
   for (let slotIdx = 0; slotIdx < BOARD_TOTAL_SLOTS; slotIdx += 1) {
     const cell = next.board[slotIdx];
     if (!cell || cell.kind !== 'TOWER') continue;
@@ -588,8 +908,7 @@ export function stepSimulation(
 
     const stats = getTowerStats(cell, save);
     const lv = cell.level;
-    const towerPos = getSlotPosition(slotIdx);
-    const rangeNorm = stats.rangePx / RANGE_PX_NORM_DIVISOR;
+    const towerPos = getSlotPosition(slotIdx, chapter.id);
 
     const isWet = Boolean(cell.wetUntilMs && currentMs < cell.wetUntilMs);
     const wetSpeedMult = isWet ? 0.5 : 1;
@@ -601,7 +920,7 @@ export function stepSimulation(
         (e) =>
           e.isBoss &&
           e.hp > 0 &&
-          Math.hypot(e.x - towerPos.x, e.y - towerPos.y) <= rangeNorm
+          Math.hypot(e.x - towerPos.x, e.y - towerPos.y) <= stats.rangeWu
       )
         ? 0.1
         : 0;
@@ -613,12 +932,6 @@ export function stepSimulation(
       wetSpeedMult *
       (1 + Math.min(0.6, stats.gearSpdPct / 100) + adjSpeedBonus + bossNearBonus);
     const intervalMs = 1000 / Math.max(0.1, effectiveSpeed);
-    const phaseMs = (slotIdx * 137) % intervalMs;
-    const shots =
-      Math.floor((nextElapsed + phaseMs) / intervalMs) -
-      Math.floor((prevElapsed + phaseMs) / intervalMs);
-
-    if (shots <= 0) continue;
 
     let inMatchBuffMult = voteMods.atkMult;
     if (cell.giftedPermBuff) {
@@ -639,239 +952,180 @@ export function stepSimulation(
     });
 
     const isPureMelee = cell.stars < 3 && PURE_MELEE_IDS.has(cell.towerId);
-
-    for (let s = 0; s < shots; s += 1) {
-      const inRange = next.enemies.filter((enemy) => {
+    const getInRange = (): EnemyEntity[] =>
+      next.enemies.filter((enemy) => {
         if (enemy.hp <= 0 || enemy.pathProgress < 0) return false;
         if (isPureMelee && enemy.isFlying) return false;
-        const dist = Math.hypot(enemy.x - towerPos.x, enemy.y - towerPos.y);
-        return dist <= rangeNorm;
+        return Math.hypot(enemy.x - towerPos.x, enemy.y - towerPos.y) <= stats.rangeWu;
       });
-      if (inRange.length === 0) break;
 
-      const sortedTargets = sortTargetsByPriority(inRange, cell.targetPriority);
+    let shotCounter = 0;
+    let remainingDt = dtMs;
 
-      let maxTargets = stats.chainTargets + voteMods.extraChainTargets;
-      if (cell.towerId === 'duck' && lv >= 10 && cell.stars >= 3) {
-        maxTargets = Math.max(maxTargets, 4 + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'sandal' && lv >= 15 && cell.stars >= 3) {
-        maxTargets = Math.max(maxTargets, 2 + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'fan' && lv >= 10) {
-        maxTargets = Math.max(maxTargets, 2 + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'pan' && lv >= 5) {
-        maxTargets = Math.max(maxTargets, 3 + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'microwave' && lv >= 5) {
-        maxTargets = Math.max(maxTargets, 5 + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'tp_roll' && lv >= 5) {
-        maxTargets = Math.max(maxTargets, 2 + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'rc_car') {
-        maxTargets = Math.max(maxTargets, (lv >= 5 ? 4 : 3) + voteMods.extraChainTargets);
-      } else if (cell.towerId === 'spinner') {
-        maxTargets = Math.max(maxTargets, 5 + voteMods.extraChainTargets);
+    if (cell.windupRemainingMs && cell.windupRemainingMs > 0) {
+      cell.windupRemainingMs -= remainingDt;
+      if (cell.windupRemainingMs > 0) {
+        continue;
       }
+      remainingDt = -cell.windupRemainingMs;
+      cell.windupRemainingMs = 0;
 
-      const primaryTargets = sortedTargets.slice(0, Math.max(1, maxTargets));
-      const shotRng = mulberry32(
-        next.matchSeed ^ Math.floor(nextElapsed) ^ (slotIdx * 53) ^ (s * 19)
-      );
-      const shotOrdinal = Math.floor((nextElapsed + phaseMs) / intervalMs) - shots + s + 1;
-
-      if (
-        (cell.towerId === 'vacuum' || cell.towerId === 'blackhole_pot') &&
-        primaryTargets.length > 0
-      ) {
-        const anchor = primaryTargets[0];
-        for (const other of inRange) {
-          if (other.id === anchor.id) continue;
-          other.pathProgress += (anchor.pathProgress - other.pathProgress) * 0.25;
-        }
-      }
-
-      let targetIdx = 0;
-      for (const target of primaryTargets) {
-        const isCrit = shotRng() < stats.critChance;
-        let effectiveCritMult = stats.critMult;
-        if (cell.towerId === 'sandal' && lv >= 5) {
-          effectiveCritMult = Math.max(effectiveCritMult, 2.15);
-        }
-
-        let dmgMult = isCrit ? effectiveCritMult : 1;
-
-        if (cell.towerId === 'sandal' && lv >= 10 && shotRng() < 0.2) {
-          dmgMult *= 2;
-        }
-        if (cell.towerId === 'duck' && lv >= 15 && currentMs < target.stunUntilMs) {
-          dmgMult *= 1.8;
-        }
-        if (cell.towerId === 'spray' && target.isFlying) {
-          dmgMult *= lv >= 10 ? 1.75 : 1.5;
-        }
-        if (cell.towerId === 'pan' && lv >= 15 && targetIdx > 0) {
-          dmgMult *= 1 + 0.15 * targetIdx;
-        }
-        if (cell.towerId === 'spinner' && lv >= 10 && targetIdx > 0) {
-          dmgMult *= 1 + 0.08 * targetIdx;
-        }
-        if (cell.towerId === 'ledger') {
-          target.bossDebtMarked = true;
-        }
-        if (target.bossDebtMarked) {
-          dmgMult *= hasLv5Ledger || (cell.towerId === 'ledger' && lv >= 5) ? 1.28 : 1.18;
-        }
-
-        const effectiveArmor =
-          (cell.towerId === 'microwave' && lv >= 15) ||
-          (cell.towerId === 'induction' && lv >= 10)
-            ? target.armor * 0.6
-            : target.armor;
-        const armorFactor = Math.max(0.25, 1 - Math.max(0, effectiveArmor) / 100);
-        const finalDmg = baseShotDamage * dmgMult * armorFactor;
-
-        target.hp -= finalDmg;
-        next.totalDamageDealt += finalDmg;
-
-        if (cell.towerId === 'duck') {
-          const stunMs = lv >= 5 ? 750 : 550;
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + stunMs);
-        } else if (cell.towerId === 'fan') {
-          const push = lv >= 5 || cell.stars >= 2 ? 0.024 : 0.012;
-          target.pathProgress = Math.max(0, target.pathProgress - push);
-          if (lv >= 15) {
-            target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 400);
-          }
-        } else if (cell.towerId === 'duster' && lv >= 10 && isCrit) {
-          target.pathProgress = Math.max(0, target.pathProgress - 0.025);
-        } else if (cell.towerId === 'cooker') {
-          if (lv >= 5) {
-            target.armor = Math.max(0, Math.floor(target.armor * 0.75));
-          }
-        } else if (cell.towerId === 'boba') {
-          target.statuses.SPICE =
-            currentMs + (lv >= 5 ? 5000 : ELEMENT_AURA_DURATION_MS);
-          if (lv >= 15) {
-            target.armor = Math.max(0, target.armor - 4);
-          }
-        } else if (cell.towerId === 'soap') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 700);
-          target.statuses.WET = currentMs + ELEMENT_AURA_DURATION_MS;
-          if (lv >= 10) {
-            target.pathProgress = Math.max(0, target.pathProgress - 0.015);
-          }
-        } else if (cell.towerId === 'spray') {
-          const burnTick = 18 * STAR_ATK_MULT[cell.stars] * 0.5;
-          target.hp -= burnTick;
-          next.totalDamageDealt += burnTick;
-        } else if (cell.towerId === 'ac') {
-          const freezeEvery = lv >= 5 ? 3 : 4;
-          if (shotOrdinal % freezeEvery === 0) {
-            target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 1200);
-            if (lv >= 10) {
-              target.armor = Math.max(0, target.armor - 8);
-            }
-          }
-        } else if (cell.towerId === 'piggy') {
-          next.gold += lv >= 5 ? 5 : 3;
-        } else if (cell.towerId === 'toothbrush') {
-          target.armor = Math.max(0, target.armor - (lv >= 5 ? 4 : 3));
-        } else if (cell.towerId === 'shower') {
-          target.pathProgress = Math.max(
-            0,
-            target.pathProgress - (lv >= 5 ? 0.012 : 0.008)
-          );
-        } else if (cell.towerId === 'tp_roll') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 1000);
-        } else if (cell.towerId === 'rc_car' && lv >= 10) {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 400);
-        } else if (cell.towerId === 'storm_duck') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 850);
-          target.pathProgress = Math.max(0, target.pathProgress - 0.025);
-        } else if (cell.towerId === 'freeze_ping') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 1400);
-          if (targetIdx === 0) {
-            target.pathProgress = Math.max(0, target.pathProgress - 0.08);
-          }
-        } else if (cell.towerId === 'boba_disco') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 600);
-        } else if (cell.towerId === 'kitchen_reactor') {
-          target.armor = Math.max(0, Math.floor(target.armor * 0.75));
-        } else if (cell.towerId === 'immortal_bear') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 1000);
-        } else if (cell.towerId === 'royal_tp_storm') {
-          target.stunUntilMs = Math.max(target.stunUntilMs, currentMs + 1200);
-          target.pathProgress = Math.max(0, target.pathProgress - 0.015);
-        }
-
-        let effectiveAoePx = stats.aoeRadiusPx;
-        if (cell.towerId === 'cooker' && lv >= 15) {
-          effectiveAoePx *= 1.35;
-        } else if (cell.towerId === 'duster' && lv >= 5) {
-          effectiveAoePx *= 1.25;
-        }
-        const aoeRadiusNorm =
-          effectiveAoePx > 0 ? effectiveAoePx / RANGE_PX_NORM_DIVISOR : undefined;
-
-        if (aoeRadiusNorm) {
-          const cookerDouble = cell.towerId === 'cooker' && lv >= 10 && shotOrdinal % 4 === 0;
-          const vacuumBoost = cell.towerId === 'vacuum' && lv >= 10 ? 1.2 : 1;
-          const splashRatio =
-            (cell.towerId === 'blackhole_pot' ? 0.9 : 0.55) *
-            (cookerDouble ? 1.5 : 1) *
-            vacuumBoost;
-          for (const other of inRange) {
-            if (other.id === target.id || other.hp <= 0) continue;
-            if (Math.hypot(other.x - target.x, other.y - target.y) <= aoeRadiusNorm) {
-              const splashDmg = finalDmg * splashRatio;
-              other.hp -= splashDmg;
-              next.totalDamageDealt += splashDmg;
-              if (cell.towerId === 'thunder_bath') {
-                other.statuses.WET = currentMs + ELEMENT_AURA_DURATION_MS;
-              }
-            }
-          }
-        }
-
-        const reactionDmg = applyElementalHit(
-          target,
-          stats.element,
-          finalDmg,
-          next.enemies,
+      const inRange = getInRange();
+      if (inRange.length > 0) {
+        executeTowerShot({
+          next,
+          cell,
+          slotIdx,
+          towerPos,
+          inRange,
+          stats,
+          baseShotDamage,
+          luts,
+          voteMods,
+          hasLv5Ledger,
           currentMs,
+          nextElapsed,
+          shotCounter: shotCounter++,
           reactions,
           reactionEvents,
-          voteMods.reactionDmgMult
-        );
-        next.totalDamageDealt += reactionDmg;
-
-        shotEvents.push({
-          fromSlotIndex: slotIdx,
-          toEnemyId: target.id,
-          toX: target.x,
-          toY: target.y,
-          element: stats.element,
-          towerId: cell.towerId,
-          damage: Math.round(finalDmg),
-          isCrit,
-          aoeRadiusNorm,
+          shotEvents,
+          combatEvents,
         });
-
-        targetIdx += 1;
+        cell.cooldownRemainingMs = Math.max(0, intervalMs - remainingDt);
+        remainingDt = 0;
+      } else {
+        cell.cooldownRemainingMs = 0;
+        continue;
       }
     }
+
+    if (remainingDt > 0) {
+      let cdMs: number = (cell.cooldownRemainingMs ?? 0) - remainingDt;
+      while (cdMs <= 0 && shotCounter < MAX_SHOTS_PER_STEP) {
+        const inRange = getInRange();
+        if (inRange.length === 0) {
+          cdMs = 0;
+          break;
+        }
+        const overshoot: number = -cdMs;
+        combatEvents.push({
+          type: 'TOWER_WINDUP',
+          slotIndex: slotIdx,
+          towerId: cell.towerId,
+        });
+        if (overshoot < TOWER_WINDUP_MS) {
+          cell.windupRemainingMs = TOWER_WINDUP_MS - overshoot;
+          cdMs = 0;
+          break;
+        }
+        const afterWindupOvershoot: number = overshoot - TOWER_WINDUP_MS;
+        executeTowerShot({
+          next,
+          cell,
+          slotIdx,
+          towerPos,
+          inRange,
+          stats,
+          baseShotDamage,
+          luts,
+          voteMods,
+          hasLv5Ledger,
+          currentMs,
+          nextElapsed,
+          shotCounter: shotCounter++,
+          reactions,
+          reactionEvents,
+          shotEvents,
+          combatEvents,
+        });
+        cdMs = intervalMs - afterWindupOvershoot;
+      }
+      cell.cooldownRemainingMs = cdMs;
+    }
   }
+
+  // 3. Advance flying projectiles & resolve true impacts
+  advanceProjectiles({
+    state: next,
+    luts,
+    dtMs,
+    currentMs,
+    reactionDmgMult: voteMods.reactionDmgMult,
+    reactions,
+    reactionEvents,
+    combatEvents,
+    applyElementalHitFn: applyElementalHit,
+  });
+
+  // 4. Advance & trigger deployed hazards (Slip traps, Paper tunnels, Teddy blockers, RC cars)
+  const blockedEnemyIds = stepHazards({
+    state: next,
+    luts,
+    dtMs,
+    currentMs,
+    reactionDmgMult: voteMods.reactionDmgMult,
+    reactions,
+    reactionEvents,
+    combatEvents,
+    applyElementalHitFn: applyElementalHit,
+  });
+
+  // 5. Tick active burn DOTs
+  const dtSec = dtMs / 1000;
+  for (const enemy of next.enemies) {
+    if (enemy.hp <= 0) continue;
+    if (enemy.dotBurnMs && enemy.dotBurnMs > 0 && enemy.dotBurnDps) {
+      const tickMs = Math.min(dtMs, enemy.dotBurnMs);
+      const burnDmg = (enemy.dotBurnDps * tickMs) / 1000;
+      enemy.hp -= burnDmg;
+      next.totalDamageDealt += burnDmg;
+      enemy.dotBurnMs = Math.max(0, enemy.dotBurnMs - dtMs);
+    }
+    if (enemy.dotBurnMs !== undefined && enemy.dotBurnMs <= 0) {
+      enemy.dotBurnMs = undefined;
+      enemy.dotBurnDps = undefined;
+    }
+    if (enemy.slowUntilMs !== undefined && currentMs >= enemy.slowUntilMs) {
+      enemy.slowUntilMs = undefined;
+      enemy.slowFactor = undefined;
+    }
+  }
+  void dtSec;
 
   if (reactions.length > 0) {
     next.reactionsTriggered += reactions.length;
   }
 
-  const { defeatedCount, bossDefeated } = cleanupDefeatedEnemies(next);
+  // 6. Cleanup defeated enemies (exact impact coords for death bursts & bounties)
+  const { defeatedCount, bossDefeated } = cleanupDefeatedEnemies(next, true, combatEvents);
 
-  triggerBossSkills(next, chapter, currentMs, hasVacuum, hasPanOrSpeaker, hasFan);
+  // 7. Boss skill telegraphs & activations
+  triggerBossSkills(
+    next,
+    chapter,
+    currentMs,
+    dtMs,
+    luts,
+    hasVacuum,
+    hasPanOrSpeaker,
+    hasFan,
+    combatEvents
+  );
 
-  const houseHpLost = advanceEnemies(next, chapter, dtMs, currentMs);
+  // 8. Advance surviving enemies along LUT spline
+  const houseHpLost = advanceEnemies(
+    next,
+    chapter,
+    luts,
+    dtMs,
+    currentMs,
+    blockedEnemyIds,
+    combatEvents
+  );
 
   if (next.houseHp <= 0) {
     next.isGameOver = true;
-    next.lastEvent = 'Nồi Thịt Kho đã bị phá!';
+    next.lastEvent = `${t('combat:potLabel')}!`;
     return {
       state: next,
       spawnedWave,
@@ -879,6 +1133,7 @@ export function stepSimulation(
       reactions,
       shotEvents,
       reactionEvents,
+      combatEvents,
       defeatedCount,
       bossDefeated,
       houseHpLost,
@@ -892,7 +1147,7 @@ export function stepSimulation(
     next.gold += 25 + next.wave * 5 + breatherBonus;
     if (next.wave >= next.maxWaves) {
       next.isVictory = true;
-      next.lastEvent = 'Chiến thắng trọn vẹn!';
+      next.lastEvent = t('ui:victory');
     } else {
       if (clearedWave % 5 === 0) {
         next.pendingVoteOptions = pickVoteOptions(next);
@@ -915,6 +1170,7 @@ export function stepSimulation(
     reactions,
     shotEvents,
     reactionEvents,
+    combatEvents,
     defeatedCount,
     bossDefeated,
     houseHpLost,

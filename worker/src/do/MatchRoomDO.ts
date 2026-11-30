@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import * as v from 'valibot';
 import {
   BOARD_TOTAL_SLOTS,
   REINFORCEMENT_COOLDOWN_MS,
@@ -6,6 +7,7 @@ import {
   type OccupiedCell,
   type WSRelayMessage,
 } from '../../../shared/protocol';
+import { MatchActionSchema } from '../../../shared/schemas/actionSchema';
 import type { Env } from '../types';
 
 const RECONNECT_WINDOW_MS = 120_000;
@@ -452,20 +454,35 @@ export class MatchRoomDO extends DurableObject<Env> {
         ? envelope.action
         : parsed;
 
-    const action = candidate as Partial<MatchAction> & { type?: unknown };
-    if (typeof action.type !== 'string' || !RELAYABLE_ACTION_TYPES.has(action.type)) {
+    const validated = v.safeParse(MatchActionSchema, candidate);
+    if (!validated.success) {
       safeSend(ws, {
         kind: 'ERROR',
         roomCode: state.roomCode,
         senderId: 'server',
         senderName: 'Server',
+        eventKey: 'errors:ACTION_UNAVAILABLE',
+        message: 'Invalid or unsupported action payload',
+        ts: nowMs,
+      });
+      return;
+    }
+
+    const action = validated.output as MatchAction;
+    if (!RELAYABLE_ACTION_TYPES.has(action.type)) {
+      safeSend(ws, {
+        kind: 'ERROR',
+        roomCode: state.roomCode,
+        senderId: 'server',
+        senderName: 'Server',
+        eventKey: 'errors:ACTION_UNAVAILABLE',
         message: 'Unsupported action type',
         ts: nowMs,
       });
       return;
     }
 
-    let relayAction: MatchAction = action as MatchAction;
+    let relayAction: MatchAction = action;
 
     if (action.type === 'SELL_TOWER') {
       const idx = (action as { index?: unknown }).index;

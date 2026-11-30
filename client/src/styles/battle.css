@@ -92,14 +92,14 @@
 .board-grid-embedded {
   position: absolute;
   left: 14%;
-  right: 6%;
   top: 40%;
-  bottom: 13%;
+  width: 74%;
+  height: 45%;
   z-index: 4;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: 3px;
   touch-action: none;
 }
 
@@ -280,6 +280,47 @@
   outline: 3px solid #FBBF24 !important;
   outline-offset: 2px !important;
   z-index: 15 !important;
+}
+
+.driver-overlay,
+.driver-overlay path {
+  pointer-events: none !important;
+  z-index: 40 !important;
+}
+
+.driver-active-element {
+  z-index: 45 !important;
+}
+
+.chd-ftue-popover-hidden {
+  display: none !important;
+}
+
+.ftue-floating-hand {
+  position: fixed;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 65;
+  filter: drop-shadow(0 3px 0 #3B2010);
+}
+
+.ftue-floating-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 64;
+  pointer-events: none;
+  max-width: 240px;
+  background: #3B2010;
+  color: #FFF8EC;
+  border: 2px solid #F59E0B;
+  border-radius: 12px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 4px 10px rgba(59, 32, 16, 0.35);
 }
 
 @media (max-width: 360px), (max-height: 640px) {

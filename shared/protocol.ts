@@ -49,7 +49,7 @@ export function createDefaultSaveData(nowMs = Date.now()): PlayerSaveData {
     skins: ['skin_duck_classic'],
     questStep: 1,
     ftueCompleted: false,
-    afkClaimedAtMs: nowMs - 3_600_000,
+    afkClaimedAtMs: Math.max(0, nowMs - 3_600_000),
     petInteractAtMs: 0,
     towerDailyCoinsEarned: 0,
     towerDailyDustEarned: 0,
@@ -62,6 +62,7 @@ export function createDefaultSaveData(nowMs = Date.now()): PlayerSaveData {
       autoMergeTower: true,
       loopTowerFloor: true,
       reduceMotion: false,
+      language: 'vi',
     },
   };
 }

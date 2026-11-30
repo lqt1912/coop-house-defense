@@ -1,4 +1,6 @@
+import * as v from 'valibot';
 import { createDefaultSaveData, type BootResponse, type PlayerSaveData } from '../../../shared/protocol';
+import { SaveDataSchema } from '../../../shared/schemas/saveSchema';
 import { signState, verifySessionToken, verifyStateSig } from '../auth';
 import { extractSessionToken } from '../http/response';
 import type { PlayerRow } from '../types';
@@ -23,41 +25,8 @@ export function isNonNegativeInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function isValidSaveDataShape(value: unknown): value is PlayerSaveData {
-  if (!isPlainObject(value)) return false;
-  if (
-    !isPlainObject(value.weapons) ||
-    !Array.isArray(value.decks) ||
-    !Array.isArray(value.gear) ||
-    !Array.isArray(value.skins) ||
-    !isPlainObject(value.settings)
-  ) {
-    return false;
-  }
-
-  if (value.dailyDayKey !== undefined && typeof value.dailyDayKey !== 'string') {
-    return false;
-  }
-  if (
-    value.dailyBestScore !== undefined &&
-    (typeof value.dailyBestScore !== 'number' ||
-      !Number.isFinite(value.dailyBestScore) ||
-      value.dailyBestScore < 0)
-  ) {
-    return false;
-  }
-  if (
-    value.settings.reduceMotion !== undefined &&
-    typeof value.settings.reduceMotion !== 'boolean'
-  ) {
-    return false;
-  }
-
-  return true;
+  return v.safeParse(SaveDataSchema, value).success;
 }
 
 export function parsePlayerSaveData(rawJson: string): PlayerSaveData {

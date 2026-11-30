@@ -48,3 +48,12 @@ export const GIFTED_PERM_BUFF_MULT = 0.08;
 export const TOWER_DAILY_COIN_CAP = 20_000;
 export const TOWER_DAILY_DUST_CAP = 600;
 export const REROLL_VOTE_COST_GOLD = 25;
+
+// Isotropic Virtual Arena Dimensions (World Units)
+export const WORLD_W = 360;
+export const WORLD_H = 480;
+export const ROAD_HALF_WIDTH_WU = 13;
+export const RANGE_PX_TO_WU = 0.72;
+export const DEFAULT_PROJECTILE_SPEED_WU = 340;
+export const DEFAULT_HIT_RADIUS_WU = 12;
+export const TOWER_WINDUP_MS = 80;

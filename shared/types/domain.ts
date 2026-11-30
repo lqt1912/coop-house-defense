@@ -118,6 +118,65 @@ export type MapType =
   | 'DUAL_GATE'
   | 'SHIFTING_CONVEYOR';
 
+export type SupportedLocale = 'vi' | 'en';
+
+export interface I18nMessage {
+  key: string;
+  params?: Record<string, string | number>;
+}
+
+export interface PointWu {
+  x: number;
+  y: number;
+}
+
+export interface RectWu {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface WavePathShift {
+  triggerWave: number;
+  announcementKey: string;
+  lanes: PointWu[][];
+}
+
+export interface MapLayoutDef {
+  chapterId: number;
+  mapType: MapType;
+  cornerRadiusWu: number;
+  lanes: PointWu[][];
+  spawnGates: PointWu[];
+  potPos: PointWu;
+  cannonPos: PointWu;
+  playerBoardRect: RectWu;
+  partnerMiniRect: RectWu;
+  shiftEvents?: WavePathShift[];
+}
+
+export interface PathSample {
+  s: number;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+}
+
+export interface PathLut {
+  samples: PathSample[];
+  totalLengthWu: number;
+}
+
+export interface ViewportTransform {
+  cssW: number;
+  cssH: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 export interface ChapterDef {
   id: number;
   name: string;

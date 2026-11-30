@@ -1,3 +1,4 @@
+import { getWeaponText, t } from '@shared/i18n';
 import type { LeaderboardMode, TargetPriority, WeaponId } from '@shared/protocol';
 import { WEAPON_MAP } from '@shared/data/weapons';
 import { upgradeGearWithPity } from '@shared/engine/simulation';
@@ -18,19 +19,22 @@ import {
   startMatch,
 } from '../engine/matchRunner';
 import type { createBattleInputController } from '../input/battleInput';
+import { getActiveBattleRenderer } from '../render/battleRenderer';
 import {
-  CAPY_QUOTES,
   WEAPON_UNLOCK_COST,
   advanceQuestIf,
   appState,
+  applyLocaleChange,
   coopClient,
   getAfkStats,
+  getCapyQuotes,
   persistLocal,
   showToast,
   type LobbyTab,
 } from '../state/store';
 import {
   coupleApi,
+  fetchDailyApi,
   fetchLeaderboardApi,
   getVnDayKey,
   linkGoogleApi,
@@ -52,8 +56,22 @@ export function bindAppEvents(deps: {
   const byId = (id: string): HTMLElement | null => document.getElementById(id);
   const on = (id: string, fn: () => void) => byId(id)?.addEventListener('click', fn);
 
+  const toggleLanguage = (): void => {
+    const nextLang = appState.language === 'vi' ? 'en' : 'vi';
+    applyLocaleChange(nextLang);
+    getActiveBattleRenderer().refreshLocalizedLabels();
+    playButton();
+    render();
+    void fetchDailyApi(!appState.online).then((daily) => {
+      appState.dailyChallenge = daily;
+    });
+  };
+
   on('btn-open-account', () => { playButton(); appState.modal = 'account'; render(); });
   on('btn-open-gems', () => { playButton(); appState.modal = 'gems'; render(); });
+  on('btn-toggle-lang', toggleLanguage);
+  on('btn-set-lang', toggleLanguage);
+  on('btn-modal-toggle-lang', toggleLanguage);
   on('btn-toggle-mute', () => {
     if (!appState.boot) return;
     const next = !isMuted();
@@ -119,7 +137,8 @@ export function bindAppEvents(deps: {
       showToast('Capy Quýt gật gù tặng bạn +10 Xu may mắn!');
       render();
     } else {
-      showToast(CAPY_QUOTES[Math.floor(Math.random() * CAPY_QUOTES.length)]);
+      const quotes = getCapyQuotes();
+      showToast(quotes[Math.floor(Math.random() * quotes.length)]);
     }
   });
 
@@ -131,7 +150,7 @@ export function bindAppEvents(deps: {
     appState.boot.saveData.afkClaimedAtMs = Date.now();
     playVictory();
     persistLocal(true);
-    showToast(`Thu Rương AFK: +${afk.coins} Xu và +${afk.dust} Bụi!`);
+    showToast(t('ui:home.afkClaimedToast', { coins: afk.coins, dust: afk.dust }));
     render();
   });
 
@@ -299,7 +318,7 @@ export function bindAppEvents(deps: {
     playMerge(2);
     if (prog.level >= 2) advanceQuestIf(2, 0);
     persistLocal(true);
-    showToast(`Đã nâng ${WEAPON_MAP[id].name} lên Lv.${prog.level}!`);
+    showToast(`+${getWeaponText(id).name} Lv.${prog.level}!`);
     render();
   }));
   document.querySelectorAll('[data-equip-weapon]').forEach((el) => el.addEventListener('click', () => {
@@ -307,7 +326,7 @@ export function bindAppEvents(deps: {
     if (appState.selectedDeckSlot === null) {
       appState.deckPromptActive = true;
       playButton();
-      showToast('Chọn 1 ô trong Bộ Bài 6 Ô để thay!');
+      showToast(t('ui:arsenal.deckSwapPrompt', { slot: 1, deck: appState.boot.saveData.activeDeckIndex + 1 }));
       render();
       return;
     }
@@ -323,7 +342,7 @@ export function bindAppEvents(deps: {
     appState.deckPromptActive = false;
     playButton();
     persistLocal(true);
-    showToast(`Đã lắp ${WEAPON_MAP[id].name} vào Ô ${slot + 1} (Bộ ${deckIdx + 1})!`);
+    showToast(`${getWeaponText(id).name} -> #${slot + 1}`);
     render();
   }));
   document.querySelectorAll('[data-unlock-weapon]').forEach((el) => el.addEventListener('click', () => {
@@ -331,12 +350,12 @@ export function bindAppEvents(deps: {
     const id = el.getAttribute('data-unlock-weapon') as WeaponId;
     const w = WEAPON_MAP[id];
     const cost = WEAPON_UNLOCK_COST[w.rarity] ?? 600;
-    if (appState.boot.coins < cost) { showToast(`Cần ${cost} Xu hoặc Xé Túi Mù để mở khóa!`); return; }
+    if (appState.boot.coins < cost) { showToast(t('errors:NOT_ENOUGH_GOLD', { need: cost })); return; }
     appState.boot.coins -= cost;
     appState.boot.saveData.weapons[id] = { unlocked: true, level: 1, masteryXp: 0, prestigeCount: 0 };
     playVictory();
     persistLocal(true);
-    showToast(`Đã mở khóa ${w.name}!`);
+    showToast(getWeaponText(id).name);
     render();
   }));
 

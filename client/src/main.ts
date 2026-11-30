@@ -19,15 +19,16 @@ import {
   startMatch,
 } from './engine/matchRunner';
 import { createBattleInputController } from './input/battleInput';
-import { drawUnifiedBattleframe } from './render/battleCanvas';
-import { appState, renderToastOnly } from './state/store';
+import { syncFtueGuidance } from './ftue/ftueController';
+import { getActiveBattleRenderer } from './render/battleRenderer';
+import { appState, initAppLocale, renderToastOnly } from './state/store';
 import {
   bootAuth,
   fetchDailyApi,
   fetchLeaderboardApi,
   installVisibilityBeacon,
 } from './storage/localStore';
-import { renderBattleScreen } from './views/battleView';
+import { renderBattleScreen, syncBattleBoardOverlay } from './views/battleView';
 import { bindAppEvents } from './views/eventBinder';
 import {
   renderBottomNav,
@@ -54,6 +55,7 @@ function renderModalOnly(): void {
   }
   existing.innerHTML = renderModal();
   bindAppEvents({ render, renderModalOnly, battleInput });
+  syncFtueGuidance();
 }
 
 function render(): void {
@@ -62,7 +64,13 @@ function render(): void {
 
   if (appState.screen === 'battle' && appState.match) {
     root.innerHTML = `${renderBattleScreen()}<div id="modal-root">${renderModal()}</div>`;
-    drawUnifiedBattleframe();
+    syncBattleBoardOverlay();
+    const wrap = document.querySelector('.unified-arena-wrap') as HTMLElement | null;
+    if (wrap) {
+      const renderer = getActiveBattleRenderer();
+      renderer.mount(wrap);
+      renderer.renderFrame();
+    }
   } else {
     const tabHtml =
       appState.lobbyTab === 'home'
@@ -80,6 +88,7 @@ function render(): void {
 
   renderToastOnly();
   bindAppEvents({ render, renderModalOnly, battleInput });
+  syncFtueGuidance();
 }
 
 const battleInput = createBattleInputController({
@@ -112,12 +121,20 @@ async function initApp(): Promise<void> {
     window.addEventListener('pointermove', battleInput.handleWindowPointerMove);
     window.addEventListener('pointerup', battleInput.handleWindowPointerUp);
     window.addEventListener('pointercancel', battleInput.handleWindowPointerUp);
+    window.addEventListener('resize', () => {
+      if (appState.screen === 'battle' && appState.match) {
+        syncBattleBoardOverlay();
+        getActiveBattleRenderer().renderFrame();
+        syncFtueGuidance();
+      }
+    });
     battleInput.installKeyboardShortcuts();
   }
 
   const { boot, online } = await bootAuth();
   appState.boot = boot as BootResponse;
   appState.online = online;
+  initAppLocale(appState.boot);
   setMuted(boot.saveData.settings.sfxMuted);
   installVisibilityBeacon(() => appState.boot);
 

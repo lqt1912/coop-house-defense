@@ -10,6 +10,7 @@ import {
   type SyncRequest,
 } from '@shared/protocol';
 import { computeDailyMenuConfig } from '@shared/engine/simulation';
+import { getLocale } from '@shared/i18n';
 
 export { computeDailyMenuConfig };
 
@@ -879,9 +880,12 @@ const FALLBACK_LEADERBOARD_DAILY: LeaderboardEntry[] = [
 ];
 
 export async function fetchDailyApi(offlineOnly = false): Promise<DailyChallengeInfo> {
-  const fallback = computeDailyMenuConfig();
+  const lang = getLocale();
+  const fallback = computeDailyMenuConfig(undefined, lang);
   if (offlineOnly) return fallback;
-  const remote = await fetchJsonSafe<DailyChallengeInfo | { daily?: DailyChallengeInfo }>('/api/daily');
+  const remote = await fetchJsonSafe<DailyChallengeInfo | { daily?: DailyChallengeInfo }>(
+    `/api/daily?lang=${encodeURIComponent(lang)}`,
+  );
   if (remote && 'dayKey' in remote && remote.dayKey) {
     return remote;
   }

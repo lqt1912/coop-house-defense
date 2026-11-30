@@ -19,6 +19,11 @@ let auth;
 let matchmakerMod;
 let matchRoomMod;
 let workerMod;
+let mapsData;
+let saveSchemaMod;
+let actionSchemaMod;
+let i18nMod;
+let valibotMod;
 
 const cloudflareWorkersMockPlugin = {
   name: 'cloudflare-workers-mock',
@@ -49,6 +54,10 @@ before(async () => {
       path.join(ROOT_DIR, 'shared', 'protocol.ts'),
       path.join(ROOT_DIR, 'shared', 'data', 'weapons.ts'),
       path.join(ROOT_DIR, 'shared', 'data', 'chapters.ts'),
+      path.join(ROOT_DIR, 'shared', 'data', 'maps.ts'),
+      path.join(ROOT_DIR, 'shared', 'schemas', 'saveSchema.ts'),
+      path.join(ROOT_DIR, 'shared', 'schemas', 'actionSchema.ts'),
+      path.join(ROOT_DIR, 'shared', 'i18n', 'index.ts'),
       path.join(ROOT_DIR, 'shared', 'engine', 'simulation.ts'),
       path.join(ROOT_DIR, 'worker', 'src', 'auth.ts'),
       path.join(ROOT_DIR, 'worker', 'src', 'do', 'MatchmakerDO.ts'),
@@ -73,20 +82,30 @@ before(async () => {
     protocol,
     weaponsData,
     chaptersData,
+    mapsData,
+    saveSchemaMod,
+    actionSchemaMod,
+    i18nMod,
     sim,
     auth,
     matchmakerMod,
     matchRoomMod,
     workerMod,
+    valibotMod,
   ] = await Promise.all([
     loadMod('shared/protocol.mjs'),
     loadMod('shared/data/weapons.mjs'),
     loadMod('shared/data/chapters.mjs'),
+    loadMod('shared/data/maps.mjs'),
+    loadMod('shared/schemas/saveSchema.mjs'),
+    loadMod('shared/schemas/actionSchema.mjs'),
+    loadMod('shared/i18n/index.mjs'),
     loadMod('shared/engine/simulation.mjs'),
     loadMod('worker/src/auth.mjs'),
     loadMod('worker/src/do/MatchmakerDO.mjs'),
     loadMod('worker/src/do/MatchRoomDO.mjs'),
     loadMod('worker/src/index.mjs'),
+    import('valibot'),
   ]);
 });
 
@@ -425,8 +444,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
           armor: 0,
           isBoss: false,
           pathProgress: 0.5,
-          x: 0.5,
-          y: 0.73,
+          x: 180,
+          y: 310,
           statuses: {},
           stunUntilMs: nowMs + 10_000,
         },
@@ -468,8 +487,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
         armor: 0,
         isBoss: false,
         pathProgress: 0.5,
-        x: 0.52,
-        y: 0.5,
+        x: 248,
+        y: 230,
         statuses: {},
         stunUntilMs: 20_000,
       },
@@ -610,8 +629,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
           armor: 20,
           isBoss: false,
           pathProgress: 0.5,
-          x: 0.5,
-          y: 0.73,
+          x: 180,
+          y: 310,
           statuses: { [tc.initial]: 20_000 },
           stunUntilMs: 20_000,
         },
@@ -685,8 +704,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
       isBoss: false,
       isFlying: true,
       pathProgress: 0.5,
-      x: 0.52,
-      y: 0.72,
+      x: 180,
+      y: 310,
       statuses: {},
       stunUntilMs: 0,
     });
@@ -777,8 +796,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
         armor: 0,
         isBoss: false,
         pathProgress: 0.5 - i * 0.01,
-        x: 0.52,
-        y: 0.72,
+        x: 180,
+        y: 310,
         statuses: {},
         stunUntilMs: 0,
       }));
@@ -808,8 +827,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
       armor: 0,
       isBoss: true,
       pathProgress: 0.4,
-      x: 0.4,
-      y: 0.73,
+      x: 160,
+      y: 310,
       statuses: {},
       stunUntilMs,
       bossSkillCooldownMs,
@@ -875,8 +894,8 @@ describe('2. Flat Linear Damage Formula & Board Simulation', () => {
           armor: 0,
           isBoss: false,
           pathProgress: 0.5,
-          x: 0.52,
-          y: 0.68,
+          x: 155,
+          y: 315,
           statuses: {},
           stunUntilMs: 0,
         },
@@ -2094,5 +2113,279 @@ describe('4. Worker Auth, HMAC State Signing, D1 Optimistic Lock & Durable Objec
     await alarmRoom.alarm();
     assert.ok(deletedKeys.includes('room'), 'Expired disconnected MatchRoomDO state must be deleted by alarm()');
     assert.equal(scheduledAlarms.length, 0);
+  });
+});
+
+describe('6. v2.2 Unified 360x480 WU Geometry, Projectile Timing, Valibot & Vi/En i18n', () => {
+  it('enforces zero road-to-board overlap and monotonic LUTs across all 8 chapters (including Ch.7 wave shift)', () => {
+    for (const ch of chaptersData.CHAPTERS) {
+      const wavesToCheck = ch.id === 7 ? [1, 4] : [1];
+      for (const w of wavesToCheck) {
+        const luts = sim.buildChapterLuts(ch.id, w);
+        assert.ok(luts.length >= 1, `Chapter ${ch.id} wave ${w} missing PathLut`);
+        for (const lut of luts) {
+          assert.ok(lut.totalLengthWu > 200, `Chapter ${ch.id} LUT too short: ${lut.totalLengthWu}`);
+          for (let i = 1; i < lut.samples.length; i += 1) {
+            assert.ok(
+              lut.samples[i].s >= lut.samples[i - 1].s,
+              `Non-monotonic path samples in Ch.${ch.id}`,
+            );
+          }
+        }
+
+        const slotRects = [];
+        for (let slotIdx = 0; slotIdx < protocol.BOARD_TOTAL_SLOTS; slotIdx += 1) {
+          const r = sim.getSlotRect(slotIdx, ch.id);
+          assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 360 && r.y + r.h <= 480, `Ch.${ch.id} slot ${slotIdx} out of 360x480 WU`);
+          slotRects.push(r);
+        }
+
+        // Verify zero slot-to-slot overlaps
+        for (let i = 0; i < slotRects.length; i += 1) {
+          for (let j = i + 1; j < slotRects.length; j += 1) {
+            const a = slotRects[i];
+            const b = slotRects[j];
+            const overlap =
+              a.x < b.x + b.w &&
+              a.x + a.w > b.x &&
+              a.y < b.y + b.h &&
+              a.y + a.h > b.y;
+            assert.equal(overlap, false, `Ch.${ch.id} slot ${i} overlaps slot ${j}`);
+          }
+        }
+
+        // Verify every board cell clears every active road segment by >= ROAD_HALF_WIDTH_WU (13 wu)
+        for (const lut of luts) {
+          for (let k = 0; k < lut.samples.length - 1; k += 1) {
+            const p0 = lut.samples[k];
+            const p1 = lut.samples[k + 1];
+            for (let slotIdx = 0; slotIdx < slotRects.length; slotIdx += 1) {
+              const dist = sim.distanceSegmentToRect(p0, p1, slotRects[slotIdx]);
+              assert.ok(
+                dist >= 13,
+                `Ch.${ch.id} wave ${w} slot ${slotIdx} too close to road (${dist.toFixed(1)} wu < 13 wu)`,
+              );
+            }
+          }
+        }
+      }
+    }
+    assert.ok(mapsData.getMapLayout(8).chapterId === 8);
+  });
+
+  it('spawns projectile without premature HP loss, damages ONLY on impact, and emits ENEMY_KILLED at exact coords', () => {
+    const save = protocol.createDefaultSaveData(10_000_000);
+    let state = sim.createInitialMatchState({ matchSeed: 901, chapterId: 1, mode: 'CAMPAIGN' });
+    state.elapsedMs = 1000;
+    const slotCenter = sim.getSlotPosition(2, 1);
+    const luts = sim.buildChapterLuts(1, 1);
+    const sample = luts[0].samples.find(
+      (pt) => Math.hypot(pt.x - slotCenter.x, pt.y - slotCenter.y) <= 75,
+    );
+    assert.ok(sample, 'Expected road sample within 75 wu of slot 2 in Chapter 1');
+
+    state.board[2] = {
+      kind: 'TOWER',
+      towerId: 'duck',
+      stars: 1,
+      level: 1,
+      targetPriority: 'FIRST',
+      cooldownRemainingMs: 0,
+      windupRemainingMs: 0,
+    };
+    state.enemies = [
+      {
+        id: 'proj_target',
+        defId: 'carton',
+        name: 'Carton',
+        svgPath: '/assets/enemies/enemy_carton.svg',
+        hp: 5000,
+        maxHp: 5000,
+        speed: 0,
+        armor: 0,
+        isBoss: false,
+        laneIndex: 0,
+        distWu: sample.s,
+        pathProgress: sample.s / luts[0].totalLengthWu,
+        x: sample.x,
+        y: sample.y,
+        statuses: {},
+        stunUntilMs: 20_000,
+      },
+    ];
+
+    // Step 100ms: clears 80ms windup & fires projectile, birth-frame guard preserves full HP before impact
+    const firedStep = sim.stepSimulation(state, 100, save, 1100);
+    assert.ok(
+      firedStep.combatEvents.some((e) => e.type === 'PROJECTILE_FIRED'),
+      'Expected PROJECTILE_FIRED event on launch step',
+    );
+    assert.equal(firedStep.state.projectiles.length, 1, 'Expected 1 flying projectile in state');
+    assert.equal(
+      firedStep.state.enemies[0].hp,
+      5000,
+      'Enemy HP must remain untouched while projectile is still in flight!',
+    );
+
+    // Step 50ms frames until impact arrives
+    state = firedStep.state;
+    let impacted = false;
+    let t = 1100;
+    for (let i = 0; i < 12; i += 1) {
+      t += 50;
+      const s = sim.stepSimulation(state, 50, save, t);
+      state = s.state;
+      if (s.combatEvents.some((e) => e.type === 'PROJECTILE_IMPACT')) {
+        impacted = true;
+        break;
+      }
+    }
+    assert.equal(impacted, true, 'Expected PROJECTILE_IMPACT after projectile flight duration');
+    assert.ok(state.enemies[0].hp < 5000, 'Expected HP reduction strictly on PROJECTILE_IMPACT tick');
+
+    // Now test exact ENEMY_KILLED coords on lethal impact
+    state.enemies[0].hp = 1;
+    state.board[2].cooldownRemainingMs = 0;
+    state.board[2].windupRemainingMs = 0;
+    let killedEv = null;
+    for (let i = 0; i < 16; i += 1) {
+      t += 50;
+      const s = sim.stepSimulation(state, 50, save, t);
+      state = s.state;
+      const found = s.combatEvents.find((e) => e.type === 'ENEMY_KILLED');
+      if (found) {
+        killedEv = found;
+        break;
+      }
+    }
+    assert.ok(killedEv, 'Expected ENEMY_KILLED event upon lethal projectile impact');
+    assert.ok(
+      Math.hypot(killedEv.x - sample.x, killedEv.y - sample.y) < 1,
+      `Expected ENEMY_KILLED at exact enemy coords (${sample.x}, ${sample.y}), got (${killedEv.x}, ${killedEv.y})`,
+    );
+  });
+
+  it('enforces Valibot schemas for MatchActionSchema and SaveDataSchema', () => {
+    assert.equal(
+      valibotMod.safeParse(actionSchemaMod.MatchActionSchema, {
+        type: 'SUMMON',
+        preferredWeaponId: 'duck',
+      }).success,
+      true,
+    );
+    assert.equal(
+      valibotMod.safeParse(actionSchemaMod.MatchActionSchema, {
+        type: 'SELL_TOWER',
+        index: 99,
+      }).success,
+      false,
+    );
+    assert.equal(
+      valibotMod.safeParse(actionSchemaMod.MatchActionSchema, {
+        type: 'SEND_GOLD',
+        amount: -5,
+      }).success,
+      false,
+    );
+    assert.equal(
+      valibotMod.safeParse(actionSchemaMod.MatchActionSchema, {
+        type: 'UNKNOWN_HACK',
+      }).success,
+      false,
+    );
+
+    const validSave = protocol.createDefaultSaveData(10_000_000);
+    validSave.settings.language = 'en';
+    assert.equal(valibotMod.safeParse(saveSchemaMod.SaveDataSchema, validSave).success, true);
+
+    const badSave = {
+      ...validSave,
+      settings: { ...validSave.settings, language: 'fr' },
+    };
+    assert.equal(valibotMod.safeParse(saveSchemaMod.SaveDataSchema, badSave).success, false);
+  });
+
+  it('guarantees 100% vi/en key & placeholder parity, clean prose, engine determinism, and /api/daily?lang', async () => {
+    const extractPlaceholders = (s) =>
+      [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
+
+    const compareTrees = (viNode, enNode, pathPrefix) => {
+      if (typeof viNode === 'string') {
+        assert.equal(typeof enNode, 'string', `Expected string at ${pathPrefix}`);
+        assert.equal(
+          /\p{Extended_Pictographic}/u.test(viNode),
+          false,
+          `Forbidden emoji in vi.${pathPrefix}: ${viNode}`,
+        );
+        assert.equal(
+          /\p{Extended_Pictographic}/u.test(enNode),
+          false,
+          `Forbidden emoji in en.${pathPrefix}: ${enNode}`,
+        );
+        assert.equal(/[—–→]/.test(viNode), false, `Forbidden dash/arrow in vi.${pathPrefix}: ${viNode}`);
+        assert.equal(/[—–→]/.test(enNode), false, `Forbidden dash/arrow in en.${pathPrefix}: ${enNode}`);
+        assert.deepEqual(
+          extractPlaceholders(viNode),
+          extractPlaceholders(enNode),
+          `Placeholder mismatch at ${pathPrefix}`,
+        );
+        return;
+      }
+      if (Array.isArray(viNode)) {
+        assert.ok(Array.isArray(enNode), `Expected array at ${pathPrefix}`);
+        assert.equal(viNode.length, enNode.length, `Array length mismatch at ${pathPrefix}`);
+        viNode.forEach((vItem, idx) => compareTrees(vItem, enNode[idx], `${pathPrefix}[${idx}]`));
+        return;
+      }
+      const viKeys = Object.keys(viNode).sort();
+      const enKeys = Object.keys(enNode).sort();
+      assert.deepEqual(enKeys, viKeys, `Key mismatch at ${pathPrefix}`);
+      for (const k of viKeys) {
+        compareTrees(viNode[k], enNode[k], `${pathPrefix}.${k}`);
+      }
+    };
+
+    compareTrees(i18nMod.resources.vi, i18nMod.resources.en, 'i18n');
+
+    // Deterministic simulation produces identical mechanical numbers regardless of UI locale
+    const runSeedInLocale = (locale) => {
+      i18nMod.setLocale(locale);
+      const save = protocol.createDefaultSaveData(1_000_000);
+      let s = sim.createInitialMatchState({ matchSeed: 2026, chapterId: 2, mode: 'CAMPAIGN' });
+      s = sim.applyMatchAction(s, { type: 'SUMMON', preferredWeaponId: 'duck' }, save, 0).state;
+      for (let i = 0; i < 15; i += 1) {
+        s = sim.stepSimulation(s, 100, save).state;
+      }
+      return {
+        gold: s.gold,
+        totalDamageDealt: s.totalDamageDealt,
+        enemies: s.enemies.map((e) => ({ id: e.id, hp: e.hp, x: e.x, y: e.y })),
+        projectilesCount: s.projectiles.length,
+      };
+    };
+
+    const runVi = runSeedInLocale('vi');
+    const runEn = runSeedInLocale('en');
+    i18nMod.setLocale('vi');
+    assert.deepEqual(runEn, runVi, 'Simulation state diverged between vi and en locales!');
+
+    // Worker /api/daily?lang=vi vs ?lang=en returns same seed/chapter/mod with localized strings
+    const dummyEnv = {
+      DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) },
+      STATE_SECRET: 's',
+      ASSETS: { fetch: async () => new Response('ok') },
+    };
+    const dummyCtx = { waitUntil() {}, passThroughOnException() {} };
+    const dailyVi = await (
+      await workerMod.default.fetch(new Request('https://t.local/api/daily?lang=vi'), dummyEnv, dummyCtx)
+    ).json();
+    const dailyEn = await (
+      await workerMod.default.fetch(new Request('https://t.local/api/daily?lang=en'), dummyEnv, dummyCtx)
+    ).json();
+
+    assert.equal(dailyVi.daily.seed, dailyEn.daily.seed);
+    assert.equal(dailyVi.daily.chapterId, dailyEn.daily.chapterId);
+    assert.equal(dailyVi.daily.modifierCardId, dailyEn.daily.modifierCardId);
+    assert.notEqual(dailyVi.daily.title, dailyEn.daily.title);
   });
 });

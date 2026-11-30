@@ -12,19 +12,22 @@ Kiến trúc production theo hướng mô-đun hóa đa tầng (`shared/` + `wor
       ▼
   client/src/main.ts ──▶ client/src/views/* (lobbyView, battleView, modalView, eventBinder)
       │                        │
-      │                        ├──▶ client/src/render/battleCanvas.ts ──▶ client/src/vfx/juiceEngine.ts
+      │                        ├──▶ client/src/render/{battleRenderer,pixiBattleRenderer,battleCanvas,tweenManager}.ts
+      │                        ├──▶ client/src/ftue/ftueController.ts (driver.js + @floating-ui/dom)
       │                        ├──▶ client/src/input/battleInput.ts
-      │                        ├──▶ client/src/audio/sfx.ts
+      │                        ├──▶ client/src/audio/{sfx,sfxZzfx,bgmHowler}.ts
       │                        ├──▶ client/src/engine/matchRunner.ts
       │                        ├──▶ client/src/storage/localStore.ts (IndexedDB + HTTP sync)
       │                        └──▶ client/src/network/coopClient.ts (WebSocket)
       │                                        │
       ▼                                        ▼
-  shared/protocol.ts ◀──────────────────▶ worker/src/index.ts (Router & CORS)
-  shared/constants.ts                          ├──▶ worker/src/handlers/* (Auth, Sync, Gacha/Gear, Couple, Leaderboard/Daily)
-  shared/types/{domain,match,meta}.ts          ├──▶ worker/src/validation/saveGuard.ts (Bounds + HMAC + Optimistic Lock)
-  shared/data/{weapons,chapters}.ts            └──▶ worker/src/do/{MatchmakerDO, MatchRoomDO}.ts (WS Hibernation + alarm)
-  shared/engine/{simulation,rng,pathing,economy,waves,actions,step}.ts
+  shared/protocol.ts ◀──────────────────▶ worker/src/{index,app}.ts (Hono Router + CORS)
+  shared/constants.ts (360x480 WU)             ├──▶ worker/src/handlers/* (Auth, Sync, Gacha/Gear, Couple, Leaderboard/Daily)
+  shared/types/{domain,match,meta}.ts          ├──▶ worker/src/validation/saveGuard.ts (Valibot + HMAC + Optimistic Lock)
+  shared/data/{weapons,chapters,maps}.ts       └──▶ worker/src/do/{MatchmakerDO, MatchRoomDO}.ts (Valibot + WS Hibernation + alarm)
+  shared/schemas/{saveSchema,actionSchema}.ts
+  shared/i18n/{index,types,locales/vi/*,locales/en/*}.ts
+  shared/engine/{simulation,spline,weapons,projectiles,hazards,rng,pathing,economy,waves,actions,step}.ts
 ```
 
 **Nguyên tắc bất biến (Invariants):**

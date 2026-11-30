@@ -1,3 +1,4 @@
+import { getElementLabel } from '@shared/i18n';
 import type { ElementType } from '@shared/protocol';
 
 export const CRAFT_COLORS = {
@@ -34,6 +35,10 @@ export const ELEMENT_LABEL: Record<ElementType, string> = {
   SOUND: 'Âm/Điện',
   PHYS: 'Vật Lý',
 };
+
+export function elementLabel(el: ElementType): string {
+  return getElementLabel(el);
+}
 
 export const RARITY_COLOR: Record<string, string> = {
   COMMON: '#CBD5E1',

@@ -1,21 +1,22 @@
 import {
-  MOVE_BYPASS_GOLD,
   type GearItem,
   type MatchAction,
   type MatchMode,
   type MatchState,
   type ReactionDef,
-  type ReactionEvent,
-  type ShotEvent,
   type TargetPriority,
 } from '@shared/protocol';
 import { VOTE_CARD_MAP } from '@shared/data/chapters';
+import { getMapLayout } from '@shared/data/maps';
 import {
   applyMatchAction,
+  buildChapterLuts,
   computeTowerDailyRewards,
   createInitialMatchState,
+  samplePathAtDistance,
   stepSimulation,
 } from '@shared/engine/simulation';
+import { getReactionText, t } from '@shared/i18n';
 import {
   playBonk,
   playBossHorn,
@@ -31,15 +32,24 @@ import {
   playVictory,
   playVoteReroll,
 } from '../audio/sfx';
-import { drawUnifiedBattleframe, updateVfx } from '../render/battleCanvas';
+import { updateVfx } from '../render/battleCanvas';
+import {
+  destroyActiveBattleRenderer,
+  getActiveBattleRenderer,
+} from '../render/battleRenderer';
+import {
+  clearTweens,
+  triggerEnemyRecoil,
+  triggerSlotBounce,
+} from '../render/tweenManager';
 import {
   advanceQuestIf,
   appState,
   clearToast,
   computeDailyScore,
   coopClient,
-  getPartnerSlotCenterNorm,
-  getSlotCenterNorm,
+  getPartnerSlotCenterWu,
+  getSlotCenterWu,
   rollLootGear,
   showToast,
   vfx,
@@ -86,11 +96,13 @@ export function triggerLocalShake(): void {
 }
 
 export function resetVfx(): void {
-  vfx.projectiles = [];
+  vfx.partnerShots = [];
+  vfx.beams = [];
+  vfx.telegraphs = [];
   vfx.popups = [];
   vfx.rings = [];
-  vfx.prevEnemyHp.clear();
   vfx.enemyAnim.clear();
+  clearTweens();
   resetJuice();
 }
 
@@ -111,6 +123,7 @@ export function exitMatchToLobby(): void {
   clearToast();
   playButton();
   stopBattleLoop();
+  destroyActiveBattleRenderer();
   coopClient.disconnect();
   appState.match = null;
   appState.screen = 'lobby';
@@ -156,7 +169,7 @@ function handleMatchEnded(): void {
   let ratePct: 100 | 25 | undefined;
   let newGear: GearItem | undefined;
   let dailyScore: number | undefined;
-  let title = m.isVictory ? 'Chiến Thắng!' : 'Nồi Thịt Kho Vỡ Rồi!';
+  let title = m.isVictory ? t('ui:modals.resultVictory') : t('ui:modals.resultDefeat');
 
   for (const wId of boot.saveData.decks[boot.saveData.activeDeckIndex] || []) {
     const prog = boot.saveData.weapons[wId];
@@ -285,7 +298,7 @@ export function handleRemotePartnerAction(action: MatchAction, senderName: strin
   if (action.type === 'PARTNER_SHOOT') {
     const target = appState.match.enemies.find((e) => e.hp > 0 && e.pathProgress >= 0);
     if (!target) return;
-    const origin = getPartnerSlotCenterNorm(action.partnerSlot ?? 0);
+    const origin = getPartnerSlotCenterWu(action.partnerSlot ?? 0);
     const el = action.element ?? 'SOUND';
     const dmg = action.damage ?? 22;
     appState.match = {
@@ -293,14 +306,14 @@ export function handleRemotePartnerAction(action: MatchAction, senderName: strin
       enemies: appState.match.enemies.map((e) => (e.id === target.id ? { ...e, hp: e.hp - dmg } : e)).filter((e) => e.hp > 0),
       totalDamageDealt: appState.match.totalDamageDealt + dmg,
     };
-    vfx.projectiles.push({ x0: origin.x, y0: origin.y, x1: target.x, y1: target.y, ageMs: 0, durMs: 210, color: ELEMENT_COLOR[el], element: el, size: 5 });
-    vfx.popups.push({ x: target.x, y: target.y - 0.09, text: `-${Math.round(dmg)}`, color: CRAFT_COLORS.chiliCrimson, ageMs: 0, durMs: 520 });
+    vfx.partnerShots.push({ x0: origin.x, y0: origin.y, x1: target.x, y1: target.y, ageMs: 0, durMs: 210, color: ELEMENT_COLOR[el], element: el, size: 5 });
+    vfx.popups.push({ x: target.x, y: target.y - 16, text: `-${Math.round(dmg)}`, color: CRAFT_COLORS.chiliCrimson, ageMs: 0, durMs: 520 });
     return;
   }
 
   if (action.type === 'SEND_GOLD') {
-    appState.match = { ...appState.match, gold: appState.match.gold + action.amount, lastEvent: `${senderName} gửi +${action.amount} Vàng!` };
-    showToast(`${senderName} gửi +${action.amount} Vàng!`);
+    appState.match = { ...appState.match, gold: appState.match.gold + action.amount, lastEvent: `${senderName} +${action.amount}g` };
+    showToast(`${senderName}: +${action.amount}g`);
     uiHooks.renderBattlePanelOnly();
     return;
   }
@@ -310,7 +323,7 @@ export function handleRemotePartnerAction(action: MatchAction, senderName: strin
     if (res.ok) {
       appState.match = res.state;
       playSendTower();
-      if (appState.match.mode !== 'FTUE') showToast(`${senderName} bắn Viện Trợ (+20% Hưng Phấn)!`);
+      if (appState.match.mode !== 'FTUE') showToast(`${senderName}: +20%`);
       uiHooks.renderBattlePanelOnly();
     }
     return;
@@ -323,7 +336,7 @@ export function handleRemotePartnerAction(action: MatchAction, senderName: strin
       const res = applyActionSafe(appState.match, action);
       if (res.ok) {
         appState.match = res.state;
-        vfx.rings.push({ x: 0.5, y: 0.34, maxR: 0.25, color: CRAFT_COLORS.brothOrange, ageMs: 0, durMs: 500 });
+        vfx.rings.push({ x: 180, y: 152, maxR: 72, color: CRAFT_COLORS.brothOrange, ageMs: 0, durMs: 500 });
       }
     } else {
       appState.match = { ...appState.match, cannonContribution: nextContrib };
@@ -377,94 +390,61 @@ export function startBattleLoop(): void {
       const beforeWave = appState.match.wave;
       const beforePendingVote = Boolean(appState.match.pendingVoteOptions);
       const beforeEnded = appState.match.isVictory || appState.match.isGameOver;
-      const beforeDefeated = appState.match.enemiesDefeated;
-      const beforeHouseHp = appState.match.houseHp;
       const beforeBossPositions = appState.match.enemies.filter((e) => e.isBoss).map((e) => ({ x: e.x, y: e.y }));
 
       const stepRes = stepSimulation(appState.match, fixedStep, appState.boot.saveData);
       appState.match = stepRes.state;
       stateChanged = true;
 
-      const ext = stepRes as {
-        shotEvents?: ShotEvent[];
-        reactionEvents?: ReactionEvent[];
-        defeatedCount?: number;
-        bossDefeated?: boolean;
-        houseHpLost?: number;
-        bossSpawned?: boolean;
-      };
+      const renderer = getActiveBattleRenderer();
+      renderer.handleCombatEvents(stepRes.combatEvents, stepRes.state.elapsedMs);
 
-      if (ext.shotEvents?.length) {
-        for (const ev of ext.shotEvents) {
-          playShootTick(ev.isCrit);
-          const origin = ev.fromPartner
-            ? getPartnerSlotCenterNorm(ev.fromSlotIndex % 4)
-            : ev.towerId === 'cannon'
-              ? { x: 0.5, y: 0.34 }
-              : getSlotCenterNorm(ev.fromSlotIndex);
-          vfx.projectiles.push({
-            x0: origin.x,
-            y0: origin.y,
-            x1: ev.toX,
-            y1: ev.toY,
-            ageMs: 0,
-            durMs: 185,
-            color: ELEMENT_COLOR[ev.element] ?? '#F59E0B',
-            element: ev.element,
-            size: ev.isCrit ? 6.5 : 4.8,
-          });
-          if (ev.aoeRadiusNorm) {
-            vfx.rings.push({
-              x: ev.toX,
-              y: ev.toY,
-              maxR: ev.aoeRadiusNorm,
-              color: ELEMENT_COLOR[ev.element] ?? '#EA580C',
-              ageMs: 0,
-              durMs: 260,
-            });
+      for (const ev of stepRes.combatEvents) {
+        if (ev.type === 'TOWER_WINDUP') {
+          triggerSlotBounce(ev.slotIndex, 'windup', reduceMotion);
+        } else if (ev.type === 'PROJECTILE_FIRED') {
+          playShootTick(false);
+        } else if (ev.type === 'PROJECTILE_IMPACT') {
+          if (ev.isCrit) playShootTick(true);
+          triggerEnemyRecoil(ev.enemyId, reduceMotion);
+        } else if (ev.type === 'ENEMY_KILLED') {
+          playEnemyPop(ev.isBoss);
+          if (ev.isBoss) {
+            spawnBurst(ev.x, ev.y, CRAFT_COLORS.tamarindGold, 22, 110);
+            addTrauma(0.5);
+            triggerHitStop(75, 0.14);
+          } else {
+            spawnBurst(ev.x, ev.y, CRAFT_COLORS.brothOrange, 8, 78);
           }
+        } else if (ev.type === 'REACTION_TRIGGERED') {
+          const rName = getReactionText(ev.reactionId).name;
+          playReaction();
+          addTrauma(0.24);
+          vfx.rings.push({
+            x: ev.x,
+            y: ev.y,
+            maxR: 62,
+            color: CRAFT_COLORS.chiliCrimson,
+            ageMs: 0,
+            durMs: 520,
+            label: `${rName}!`,
+          });
+          spawnBurst(ev.x, ev.y, CRAFT_COLORS.chiliCrimson, 14, 96);
+          appState.lastReactionBanner = { text: `${rName}!`, untilMs: appState.match.elapsedMs + 2200 };
+        } else if (ev.type === 'HOUSE_HIT') {
+          playHouseHit();
+          addTrauma(0.4);
+        } else if (ev.type === 'BOSS_SKILL_CAST') {
+          addTrauma(0.22);
         }
       }
 
-      const defeatedCount = Math.max(ext.defeatedCount ?? 0, stepRes.state.enemiesDefeated - beforeDefeated);
-      const hasBossNow = stepRes.state.enemies.some((e) => e.isBoss);
-      const bossDefeated = Boolean(ext.bossDefeated) || (beforeBossPositions.length > 0 && !hasBossNow && defeatedCount > 0);
-      const bossSpawned = Boolean(ext.bossSpawned) || (beforeBossPositions.length === 0 && hasBossNow);
-      const houseHpLost = Math.max(ext.houseHpLost ?? 0, beforeHouseHp - stepRes.state.houseHp);
-
-      if (defeatedCount > 0) {
-        playEnemyPop(bossDefeated);
-        if (bossDefeated) {
-          const bp = beforeBossPositions[0] ?? { x: 0.5, y: 0.35 };
-          spawnBurst(bp.x, bp.y, CRAFT_COLORS.tamarindGold, 22, 0.32);
-          addTrauma(0.5);
-          triggerHitStop(75, 0.14);
-        } else {
-          const sample = stepRes.state.enemies[0] ?? { x: 0.5, y: 0.3 };
-          spawnBurst(sample.x, sample.y, CRAFT_COLORS.brothOrange, 8, 0.22);
-        }
-      }
+      const bossSpawned =
+        Boolean(stepRes.bossSpawned) ||
+        (beforeBossPositions.length === 0 && stepRes.state.enemies.some((e) => e.isBoss));
       if (bossSpawned) {
         playBossHorn();
         addTrauma(0.32);
-      }
-      if (houseHpLost > 0) {
-        playHouseHit();
-        addTrauma(0.4);
-      }
-
-      if (ext.reactionEvents?.length) {
-        playReaction();
-        addTrauma(0.24);
-        for (const re of ext.reactionEvents) {
-          vfx.rings.push({ x: re.x, y: re.y, maxR: 0.22, color: CRAFT_COLORS.chiliCrimson, ageMs: 0, durMs: 520, label: `${re.reaction.name}!` });
-          spawnBurst(re.x, re.y, CRAFT_COLORS.chiliCrimson, 14, 0.28);
-        }
-        appState.lastReactionBanner = { text: `${ext.reactionEvents[0].reaction.name}!`, untilMs: appState.match.elapsedMs + 2200 };
-      } else if (stepRes.reactions.length > 0) {
-        playReaction();
-        addTrauma(0.2);
-        appState.lastReactionBanner = { text: `${stepRes.reactions[0].name}!`, untilMs: appState.match.elapsedMs + 2200 };
       }
 
       if (appState.match.mode === 'TOWER' && appState.boot.saveData.settings.autoMergeTower) {
@@ -492,7 +472,7 @@ export function startBattleLoop(): void {
 
     updateVfx(clampedDt);
     const shake = stepJuice(clampedDt, reduceMotion);
-    drawUnifiedBattleframe(shake);
+    getActiveBattleRenderer().renderFrame(shake);
 
     renderCooldownUiTick += clampedDt;
     if (stateChanged && renderCooldownUiTick >= 220) {
@@ -600,41 +580,54 @@ export function dispatchAction(action: MatchAction): boolean {
     coopClient.sendAction(enrichedAction);
   }
 
+  const reduceMotion = Boolean(appState.boot.saveData.settings.reduceMotion);
   if (action.type === 'SUMMON') {
     playSummon();
+    const placedIdx = appState.match.board.findIndex((c, idx) => c?.kind === 'TOWER' && prevBoard[idx] === null);
+    if (placedIdx >= 0) {
+      triggerSlotBounce(placedIdx, 'summon', reduceMotion);
+    }
     if (isFtue && appState.ftueStep === 1) {
       appState.ftueSummons += 1;
       if (appState.ftueSummons >= 2) appState.ftueStep = 2;
     }
   } else if (action.type === 'MERGE') {
-    const pos = getSlotCenterNorm(action.toIndex);
+    const pos = getSlotCenterWu(action.toIndex);
+    triggerSlotBounce(action.toIndex, 'merge', reduceMotion);
     if ('fusionCreated' in res && res.fusionCreated) {
       playFusion4Star();
       addTrauma(0.45);
       triggerHitStop(85, 0.12);
-      spawnBurst(pos.x, pos.y, CRAFT_COLORS.chiliCrimson, 20, 0.3);
-      if (!isFtue) showToast(`ĐỘT BIẾN 4★: ${res.fusionCreated.name}!`);
+      spawnBurst(pos.x, pos.y, CRAFT_COLORS.chiliCrimson, 20, 105);
+      if (!isFtue) showToast(t('combat:fusionBanner', { name: res.fusionCreated.name }));
       advanceQuestIf(7, 0);
-      vfx.rings.push({ x: pos.x, y: pos.y, maxR: 0.35, color: CRAFT_COLORS.chiliCrimson, ageMs: 0, durMs: 650 });
+      vfx.rings.push({ x: pos.x, y: pos.y, maxR: 96, color: CRAFT_COLORS.chiliCrimson, ageMs: 0, durMs: 650 });
       if (isFtue && appState.ftueStep === 3) {
         appState.ftueStep = 4;
-        appState.match = {
-          ...appState.match,
-          wave: appState.match.maxWaves,
-          enemies: appState.match.enemies.slice(0, 2).map((e, idx) => ({
+        const lut = buildChapterLuts(1, 5)[0];
+        const ftueEnemies = appState.match.enemies.slice(0, 2).map((e, idx) => {
+          const distWu = Math.max(40, (e.distWu ?? 120) + idx * 24);
+          const sp = samplePathAtDistance(lut, distWu);
+          return {
             ...e,
             hp: 35,
             maxHp: 35,
-            pathProgress: Math.max(0.15, e.pathProgress),
-            x: 0.35 + idx * 0.1,
-            y: 0.46,
-          })),
+            distWu,
+            pathProgress: Math.max(0.2, distWu / Math.max(1, lut.totalLengthWu)),
+            x: sp.x,
+            y: sp.y,
+          };
+        });
+        appState.match = {
+          ...appState.match,
+          wave: appState.match.maxWaves,
+          enemies: ftueEnemies,
         };
       }
     } else {
       const targetCell = appState.match.board[action.toIndex];
       playMerge(targetCell?.kind === 'TOWER' ? targetCell.stars : 2);
-      spawnBurst(pos.x, pos.y, CRAFT_COLORS.pandanBright, 8, 0.2);
+      spawnBurst(pos.x, pos.y, CRAFT_COLORS.pandanBright, 8, 72);
       if (isFtue && appState.ftueStep === 2) {
         appState.ftueStep = 3;
         ensureFtueStep3Ready();
@@ -642,14 +635,14 @@ export function dispatchAction(action: MatchAction): boolean {
     }
   } else if (action.type === 'SEND_TOWER') {
     playSendTower();
-    if (!isFtue) showToast('Đã bắn Trụ vào Ô Viện Trợ đồng đội!');
+    if (!isFtue) showToast(t('combat:sentTowerToast'));
   } else if (action.type === 'SELL_TOWER') {
     playButton();
     appState.selectedBoardIdx = null;
-    showToast(res.state.lastEvent || 'Đã bán trụ!');
+    showToast(res.state.lastEvent || t('combat:soldTowerToast', { gold: 0 }));
   } else if (action.type === 'CALL_WAVE_EARLY') {
     playButton();
-    showToast(res.state.lastEvent || 'Đã gọi sớm đợt tiếp theo (+15g)!');
+    showToast(res.state.lastEvent || t('combat:calledEarlyToast', { wave: appState.match.wave, gold: 15 }));
   } else if (action.type === 'BONK') {
     playBonk();
     triggerLocalShake();
@@ -657,33 +650,35 @@ export function dispatchAction(action: MatchAction): boolean {
     appState.lastBonkBannerUntilMs = appState.match.elapsedMs + 6000;
   } else if (action.type === 'FUND_CANNON') {
     playButton();
-    if (appState.match.cannonContribution < 50 && res.state.lastEvent?.includes('khai hỏa')) {
-      vfx.rings.push({ x: 0.5, y: 0.34, maxR: 0.28, color: CRAFT_COLORS.brothOrange, ageMs: 0, durMs: 520 });
-      spawnBurst(0.5, 0.34, CRAFT_COLORS.brothOrange, 12, 0.25);
+    if (appState.match.cannonContribution < 50 && res.state.cannonContribution === 0) {
+      const cp = getMapLayout(appState.match.chapterId).cannonPos;
+      vfx.rings.push({ x: cp.x, y: cp.y, maxR: 78, color: CRAFT_COLORS.brothOrange, ageMs: 0, durMs: 520 });
+      spawnBurst(cp.x, cp.y, CRAFT_COLORS.brothOrange, 12, 85);
     }
   } else if (action.type === 'ULTIMATE') {
     playFusion4Star();
     addTrauma(0.4);
     triggerHitStop(75, 0.15);
-    spawnBurst(0.5, 0.5, CRAFT_COLORS.tamarindGold, 20, 0.34);
-    vfx.rings.push({ x: 0.5, y: 0.5, maxR: 0.45, color: CRAFT_COLORS.tamarindGold, ageMs: 0, durMs: 700 });
+    spawnBurst(180, 240, CRAFT_COLORS.tamarindGold, 20, 115);
+    vfx.rings.push({ x: 180, y: 240, maxR: 150, color: CRAFT_COLORS.tamarindGold, ageMs: 0, durMs: 700 });
   } else if (action.type === 'REROLL_VOTE') {
     playVoteReroll();
-    showToast('Đã đổi 3 thẻ chiến thuật mới!');
+    showToast(t('combat:rerolledToast'));
   } else {
     playButton();
     const cleanedIdx = prevBoard.findIndex((c, idx) => c?.kind === 'CLUTTER' && appState.match?.board[idx] === null);
     if (cleanedIdx >= 0) {
-      const cp = getSlotCenterNorm(cleanedIdx);
-      spawnBurst(cp.x, cp.y, CRAFT_COLORS.tamarindGold, 6, 0.18);
-      if (!isFtue) showToast(res.state.lastEvent || 'Đã dọn ô trống!');
+      const cp = getSlotCenterWu(cleanedIdx);
+      spawnBurst(cp.x, cp.y, CRAFT_COLORS.tamarindGold, 6, 65);
+      if (!isFtue) showToast(res.state.lastEvent || t('combat:cleanedToast'));
     }
   }
 
   if ('reactionTriggered' in res && res.reactionTriggered) {
     playReaction();
+    const rName = getReactionText((res.reactionTriggered as ReactionDef).id).name;
     appState.lastReactionBanner = {
-      text: `${(res.reactionTriggered as ReactionDef).name}!`,
+      text: `${rName}!`,
       untilMs: appState.match.elapsedMs + 2200,
     };
   }
@@ -696,7 +691,7 @@ export function handleSummonClick(): void {
   if (!appState.match) return;
   if (appState.match.mode === 'FTUE') {
     if (appState.ftueStep !== 1) {
-      showToast('Hãy làm theo hướng dẫn ở thanh trên!');
+      showToast(t('ftue:followCoach'));
       return;
     }
     dispatchAction({ type: 'SUMMON', preferredWeaponId: 'duck' });
@@ -723,18 +718,32 @@ export function updateBattleDomHud(): void {
   };
   setText('hud-hp', `${m.houseHp}/${m.maxHouseHp}`);
   setText('hud-gold', String(m.gold));
-  setText('hud-wave', `${m.mode === 'TOWER' ? `T.${m.towerFloor}` : m.mode === 'DAILY' ? 'Ngày' : `Ch.${m.chapterId}`} · W${m.wave}/${m.maxWaves}`);
+  setText(
+    'hud-wave',
+    m.mode === 'TOWER'
+      ? t('combat:waveTagTower', { floor: m.towerFloor, wave: m.wave, max: m.maxWaves })
+      : m.mode === 'DAILY'
+        ? t('combat:waveTagDaily', { wave: m.wave, max: m.maxWaves })
+        : t('combat:waveTagChapter', { chapter: m.chapterId, wave: m.wave, max: m.maxWaves }),
+  );
   const cdEl = document.getElementById('hud-move-cd');
   if (cdEl) {
     const onCd = m.elapsedMs < m.moveCooldownUntilMs;
-    cdEl.textContent = onCd ? `Dời: ${Math.ceil((m.moveCooldownUntilMs - m.elapsedMs) / 1000)}s (${MOVE_BYPASS_GOLD}g)` : 'Dời: Sẵn';
+    cdEl.textContent = onCd
+      ? t('combat:moveCooldown', { sec: Math.ceil((m.moveCooldownUntilMs - m.elapsedMs) / 1000) })
+      : t('combat:moveReady');
     cdEl.style.color = onCd ? '#F59E0B' : '#22C55E';
   }
-  setText('hud-cannon-label', `Pháo ${m.cannonContribution}/50g`);
+  setText('hud-cannon-label', t('combat:cannonLabel', { progress: m.cannonContribution }));
   const ultEl = document.getElementById('hud-ult-pct');
   const ultBtn = document.getElementById('btn-fire-ultimate') as HTMLButtonElement | null;
   const ready = m.sharedUltimateGauge >= 100;
-  if (ultEl) ultEl.textContent = ready ? 'SIÊU CHẢO!' : `Chảo ${Math.round(m.sharedUltimateGauge)}%`;
+  if (ultEl) ultEl.textContent = ready ? t('combat:panReady') : t('combat:panPct', { pct: Math.round(m.sharedUltimateGauge) });
   if (ultBtn) ultBtn.disabled = !ready;
-  setText('hud-partner', `${m.mode === 'COOP' && appState.activeRoomCode ? `Phòng ${appState.activeRoomCode} · ` : ''}${appState.coopPartner.name}`);
+  setText(
+    'hud-partner',
+    m.mode === 'COOP' && appState.activeRoomCode
+      ? t('combat:partnerRoom', { code: appState.activeRoomCode, name: appState.coopPartner.name })
+      : appState.coopPartner.name,
+  );
 }

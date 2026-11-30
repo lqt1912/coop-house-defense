@@ -15,8 +15,20 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261123.1",
+    "@types/howler": "^2.2.13",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",
     "wrangler": "^4.10.0"
+  },
+  "dependencies": {
+    "@floating-ui/dom": "^1.8.0",
+    "@tweenjs/tween.js": "^25.0.0",
+    "driver.js": "^1.14.0",
+    "hono": "^4.13.23",
+    "howler": "^2.2.4",
+    "i18next": "^27.2.10",
+    "pixi.js": "^8.23.0",
+    "valibot": "^1.5.0",
+    "zzfx": "^1.4.0"
   }
 }

@@ -1,4 +1,5 @@
 import { computeDailyMenuConfig } from '../../../shared/engine/simulation';
+import { normalizeLocale } from '../../../shared/i18n';
 import type { LeaderboardEntry, LeaderboardMode } from '../../../shared/protocol';
 import { getCorsHeaders, jsonResponse } from '../http/response';
 import type { Env, LeaderboardRow } from '../types';
@@ -8,9 +9,13 @@ const LEADERBOARD_TTL_SEC = 300;
 
 export async function handleDailyMenu(request: Request, _env: Env): Promise<Response> {
   const nowMs = Date.now();
+  const url = new URL(request.url);
+  const langParam = url.searchParams.get('lang') ?? request.headers.get('Accept-Language') ?? 'vi';
+  const locale = normalizeLocale(langParam);
   return jsonResponse(request, {
     ok: true,
-    daily: computeDailyMenuConfig(getVnDayKey(nowMs)),
+    lang: locale,
+    daily: computeDailyMenuConfig(getVnDayKey(nowMs), locale),
     serverTimeMs: nowMs,
   });
 }
@@ -18,7 +23,7 @@ export async function handleDailyMenu(request: Request, _env: Env): Promise<Resp
 export async function handleLeaderboard(
   request: Request,
   env: Env,
-  ctx: ExecutionContext,
+  ctx: Pick<ExecutionContext, 'waitUntil'>,
 ): Promise<Response> {
   const url = new URL(request.url);
   const modeParam = (url.searchParams.get('mode') || 'tower').trim().toLowerCase();

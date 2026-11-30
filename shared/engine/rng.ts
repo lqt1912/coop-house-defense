@@ -1,20 +1,6 @@
 import { CHAPTER_MAP, VOTE_CARDS } from '../data/chapters';
-import type { DailyChallengeInfo } from '../protocol';
-
-const DAILY_DISH_TITLES: readonly string[] = [
-  'Thực Đơn Hôm Nay: Nồi Cá Kho Tiêu',
-  'Thực Đơn Hôm Nay: Lẩu Thái Nghi Ngút',
-  'Thực Đơn Hôm Nay: Mâm Cơm Nhà Chiều Mưa',
-  'Thực Đơn Hôm Nay: Thịt Kho Tàu Trứng Cút',
-  'Thực Đơn Hôm Nay: Canh Chua Cá Lóc Đồng',
-  'Thực Đơn Hôm Nay: Cơm Tấm Sườn Bì Chả',
-  'Thực Đơn Hôm Nay: Bún Bò Huế Sáng Cuối Tuần',
-  'Thực Đơn Hôm Nay: Chảo Gà Rang Gừng Nóng Hổi',
-  'Thực Đơn Hôm Nay: Bún Đậu Mắm Tôm Giòn Rụm',
-  'Thực Đơn Hôm Nay: Phở Bò Tái Nạm Khuya',
-  'Thực Đơn Hôm Nay: Cơm Chiên Dưa Bò Bốc Khói',
-  'Thực Đơn Hôm Nay: Nồi Lẩu Gà Lá É Ấm Bụng',
-];
+import { getChapterText, getDailyThemeTitle, getLocale, getVoteCardText } from '../i18n';
+import type { DailyChallengeInfo, SupportedLocale } from '../protocol';
 
 /** Deterministic 32-bit PRNG (Mulberry32) yielding floats in [0, 1). */
 export function mulberry32(seed: number): () => number {
@@ -45,6 +31,7 @@ export function getVnDayKeyShared(nowMs = Date.now()): string {
 /** Computes deterministic Daily Challenge config for a given VN day key or epoch timestamp. */
 export function computeDailyMenuConfig(
   dayKeyOrNowMs: string | number = getVnDayKeyShared(),
+  locale: SupportedLocale = getLocale()
 ): DailyChallengeInfo {
   const dayKey =
     typeof dayKeyOrNowMs === 'number' ? getVnDayKeyShared(dayKeyOrNowMs) : dayKeyOrNowMs;
@@ -53,17 +40,20 @@ export function computeDailyMenuConfig(
   const chapterId = (seed % 8) + 1;
   const chapter = CHAPTER_MAP[chapterId] ?? CHAPTER_MAP[1];
   const card = VOTE_CARDS[(seed >>> 4) % VOTE_CARDS.length] ?? VOTE_CARDS[0];
-  const title =
-    DAILY_DISH_TITLES[(seed >>> 8) % DAILY_DISH_TITLES.length] ?? DAILY_DISH_TITLES[0];
+  const dailyThemeIndex = (seed >>> 8) % 12;
+
+  const chText = getChapterText(chapter.id, locale);
+  const cardText = getVoteCardText(card.id, locale);
 
   return {
     dayKey,
     seed,
     chapterId: chapter.id,
-    chapterName: chapter.name,
-    title,
+    chapterName: chText.name,
+    title: getDailyThemeTitle(dailyThemeIndex, locale),
     modifierCardId: card.id,
-    modifierName: card.title,
-    modifierDesc: card.desc,
+    modifierName: cardText.title,
+    modifierDesc: cardText.desc,
+    dailyThemeIndex,
   };
 }

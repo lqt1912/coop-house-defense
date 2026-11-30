@@ -1,3 +1,4 @@
+import { getLocale, resources, t, translateMsg } from '@shared/i18n';
 import type { ElementType, MatchAction, OccupiedCell, WSRelayMessage, WeaponId } from '@shared/protocol';
 
 export type CoopConnectionMode = 'ONLINE_WS' | 'BOT_GOI_OM' | 'CONNECTING';
@@ -167,7 +168,7 @@ export class CoopClient {
     this.nickname = opts.nickname;
 
     this.snapshot = {
-      name: opts.forceBotOnly ? 'Bot Gối Ôm' : 'Đang tìm đồng đội...',
+      name: opts.forceBotOnly ? t('combat:botName') : '...',
       gold: 260,
       isBot: Boolean(opts.forceBotOnly),
       connected: Boolean(opts.forceBotOnly),
@@ -208,7 +209,7 @@ export class CoopClient {
         this.mode = 'ONLINE_WS';
         this.snapshot.connected = true;
         this.snapshot.isBot = false;
-        this.snapshot.name = `Phòng ${this.roomCode}`;
+        this.snapshot.name = this.roomCode;
         this.stopBotLoop();
         this.emitStatus();
       };
@@ -216,13 +217,16 @@ export class CoopClient {
       ws.onmessage = (evt) => {
         try {
           const msg = JSON.parse(String(evt.data)) as WSRelayMessage;
+          const resolvedText = msg.eventKey
+            ? translateMsg({ key: msg.eventKey, params: msg.eventParams })
+            : msg.message;
           if (msg.kind === 'ROOM_STATE') {
             if (msg.hasBotPartner) {
-              this.snapshot.name = 'Bot Gối Ôm (Online)';
+              this.snapshot.name = `${t('combat:botName')} (Online)`;
               this.snapshot.isBot = true;
               this.startBotLoop();
             } else if (msg.peers && msg.peers.length > 1) {
-              const peerName = msg.peers.find((p) => p !== this.nickname) || 'Đồng Đội Online';
+              const peerName = msg.peers.find((p) => p !== this.nickname) || 'Partner';
               this.snapshot.name = peerName;
               this.snapshot.isBot = false;
               this.stopBotLoop();
@@ -248,14 +252,14 @@ export class CoopClient {
                 );
               }
             }
-            if (msg.message) {
-              this.callbacks.onSystemMessage?.(msg.message);
+            if (resolvedText) {
+              this.callbacks.onSystemMessage?.(resolvedText);
             }
-          } else if (msg.kind === 'PLAYER_DISCONNECTED' && msg.message) {
-            this.callbacks.onSystemMessage?.(msg.message);
+          } else if (msg.kind === 'PLAYER_DISCONNECTED' && resolvedText) {
+            this.callbacks.onSystemMessage?.(resolvedText);
             this.activateBotFallback();
-          } else if (msg.kind === 'ERROR' && msg.message) {
-            this.callbacks.onSystemMessage?.(msg.message);
+          } else if (msg.kind === 'ERROR' && resolvedText) {
+            this.callbacks.onSystemMessage?.(resolvedText);
           }
         } catch {
           // Ignore malformed relay packets
@@ -309,7 +313,8 @@ export class CoopClient {
 
     if (this.snapshot.isBot) {
       if (action.type === 'BONK') {
-        const reply = BOT_REPLIES[this.botTickCounter % BOT_REPLIES.length];
+        const barks = resources[getLocale()].combat.botBarks ?? BOT_REPLIES;
+        const reply = barks[this.botTickCounter % barks.length];
         this.botTickCounter += 1;
         this.snapshot.lastBonkReply = reply;
         this.callbacks.onSystemMessage?.(reply);
@@ -317,14 +322,14 @@ export class CoopClient {
       } else if (action.type === 'SEND_GOLD') {
         this.snapshot.gold += action.amount;
         // Immediately upgrade a Bot tower & fire an accelerated reinforcement gift!
-        const upgradable = this.snapshot.miniTowers.find((t) => t.stars < 3);
+        const upgradable = this.snapshot.miniTowers.find((mt) => mt.stars < 3);
         if (upgradable) {
           upgradable.stars = (upgradable.stars + 1) as 1 | 2 | 3;
         }
         this.triggerBotGiftNow(upgradable?.weaponId ?? 'fan', upgradable?.stars ?? 2);
         this.emitStatus();
       } else if (action.type === 'SEND_TOWER' && action.tower) {
-        this.callbacks.onSystemMessage?.('Bot Gối Ôm: Cảm ơn trụ xịn! Đang tăng tốc bắn!');
+        this.callbacks.onSystemMessage?.(t('combat:sentTowerToast'));
       }
     }
   }
@@ -354,7 +359,7 @@ export class CoopClient {
     this.mode = 'BOT_GOI_OM';
     this.snapshot.isBot = true;
     this.snapshot.connected = true;
-    this.snapshot.name = 'Bot Gối Ôm';
+    this.snapshot.name = t('combat:botName');
     this.emitStatus();
     if (this.allowBotShoot) {
       this.startBotLoop();

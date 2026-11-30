@@ -1,5 +1,4 @@
 import {
-  BOARD_COLS,
   type AnyTowerId,
   type BootResponse,
   type DailyChallengeInfo,
@@ -12,6 +11,8 @@ import {
   type MatchState,
   type OccupiedCell,
   type ReactionDef,
+  type SupportedLocale,
+  type ViewportTransform,
   type WeaponId,
   type WeaponRarity,
 } from '@shared/protocol';
@@ -22,7 +23,23 @@ import {
   WEAPON_MAP,
   findFusionRecipe,
 } from '@shared/data/weapons';
-import { buildWavePreview, calculateSellRefund } from '@shared/engine/simulation';
+import { WORLD_H, WORLD_W } from '@shared/constants';
+import { getMapLayout } from '@shared/data/maps';
+import {
+  buildWavePreview,
+  calculateSellRefund,
+  computeViewportTransform,
+  getSlotPosition,
+} from '@shared/engine/simulation';
+import {
+  getCatalog,
+  getFusionText,
+  getLocale,
+  getQuestStepTitle,
+  getWeaponText,
+  normalizeLocale,
+  setLocale,
+} from '@shared/i18n';
 
 export { buildWavePreview, calculateSellRefund };
 import { CoopClient, type CoopConnectionMode, type CoopPartnerSnapshot } from '../network/coopClient';
@@ -41,18 +58,6 @@ export type ModalKind =
   | 'confirm_exit'
   | 'result';
 
-export interface CanvasProjectile {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  ageMs: number;
-  durMs: number;
-  color: string;
-  element: ElementType;
-  size: number;
-}
-
 export interface CanvasPopup {
   x: number;
   y: number;
@@ -70,6 +75,36 @@ export interface CanvasRing {
   ageMs: number;
   durMs: number;
   label?: string;
+}
+
+export interface CanvasBeam {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  color: string;
+  ageMs: number;
+  durMs: number;
+}
+
+export interface CanvasTelegraph {
+  x: number;
+  y: number;
+  hintKey: string;
+  ageMs: number;
+  durMs: number;
+}
+
+export interface CanvasPartnerShot {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  ageMs: number;
+  durMs: number;
+  color: string;
+  element: ElementType;
+  size: number;
 }
 
 export interface AppState {
@@ -106,6 +141,9 @@ export interface AppState {
   activeRoomCode: string | null;
   coopMode: CoopConnectionMode;
   coopPartner: CoopPartnerSnapshot;
+
+  language: SupportedLocale;
+  viewportTransform: ViewportTransform;
 
   // Battle runtime
   match: MatchState | null;
@@ -184,6 +222,8 @@ export const appState: AppState = {
   coopMode: 'BOT_GOI_OM',
   coopPartner: { ...coopClient.snapshot },
 
+  language: getLocale(),
+  viewportTransform: computeViewportTransform(WORLD_W, WORLD_H),
   match: null,
   matchSpeed: 1,
   selectedBoardIdx: null,
@@ -198,10 +238,11 @@ export const appState: AppState = {
 };
 
 export const vfx = {
-  projectiles: [] as CanvasProjectile[],
+  partnerShots: [] as CanvasPartnerShot[],
+  beams: [] as CanvasBeam[],
+  telegraphs: [] as CanvasTelegraph[],
   popups: [] as CanvasPopup[],
   rings: [] as CanvasRing[],
-  prevEnemyHp: new Map<string, number>(),
   enemyAnim: new Map<
     string,
     { rx: number; ry: number; vx: number; vy: number; facingX: number; hitUntilMs: number }
@@ -268,6 +309,71 @@ export function showToast(text: string): void {
   renderToastOnly();
 }
 
+const LANG_LS_KEY = 'chd_lang';
+
+export function getQuestSteps(): Array<{ title: string; rewardCoins: number }> {
+  return QUEST_STEPS.map((q, idx) => ({
+    title: getQuestStepTitle(idx) || q.title,
+    rewardCoins: q.rewardCoins,
+  }));
+}
+
+export function getCapyQuotes(): string[] {
+  const quotes = getCatalog().capyQuotes;
+  return quotes.length > 0 ? [...quotes] : CAPY_QUOTES;
+}
+
+export function initAppLocale(boot: BootResponse): SupportedLocale {
+  let picked: SupportedLocale = 'vi';
+  if (typeof window !== 'undefined') {
+    const urlLang = new URLSearchParams(window.location.search).get('lang');
+    if (urlLang) {
+      picked = normalizeLocale(urlLang);
+    } else if (boot.saveData.settings.language) {
+      picked = normalizeLocale(boot.saveData.settings.language);
+    } else {
+      try {
+        const ls = localStorage.getItem(LANG_LS_KEY);
+        if (ls) picked = normalizeLocale(ls);
+      } catch {
+        // Ignore blocked localStorage.
+      }
+    }
+  } else if (boot.saveData.settings.language) {
+    picked = normalizeLocale(boot.saveData.settings.language);
+  }
+
+  setLocale(picked);
+  appState.language = picked;
+  appState.dailyChallenge = computeDailyMenuConfig(undefined, picked);
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = picked;
+  }
+  return picked;
+}
+
+export function applyLocaleChange(nextLang: SupportedLocale): SupportedLocale {
+  const normalized = normalizeLocale(nextLang);
+  setLocale(normalized);
+  appState.language = normalized;
+  appState.dailyChallenge = computeDailyMenuConfig(undefined, normalized);
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = normalized;
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(LANG_LS_KEY, normalized);
+    } catch {
+      // Ignore blocked localStorage.
+    }
+  }
+  if (appState.boot) {
+    appState.boot.saveData.settings.language = normalized;
+    persistLocal(true);
+  }
+  return normalized;
+}
+
 export function getTowerDisplay(towerId: AnyTowerId, stars: 1 | 2 | 3 | 4): {
   name: string;
   svgPath: string;
@@ -281,8 +387,9 @@ export function getTowerDisplay(towerId: AnyTowerId, stars: 1 | 2 | 3 | 4): {
 } {
   if (stars === 4 && FUSION_MAP[towerId as FusionId]) {
     const f = FUSION_MAP[towerId as FusionId];
+    const fTxt = getFusionText(f.id);
     return {
-      name: f.name,
+      name: fTxt.name,
       svgPath: f.svgPath,
       element: f.element,
       baseAtk: f.baseAtk,
@@ -290,13 +397,16 @@ export function getTowerDisplay(towerId: AnyTowerId, stars: 1 | 2 | 3 | 4): {
       rangePx: f.rangePx,
       critChance: 0.25,
       critMult: 2.2,
-      ccSummary: f.ultimateDesc,
+      ccSummary: fTxt.ultimateDesc,
     };
   }
   const w = WEAPON_MAP[towerId as WeaponId] ?? WEAPON_MAP.duck;
-  const form = w.starForms[Math.min(2, Math.max(0, stars - 1))];
+  const wTxt = getWeaponText(w.id);
+  const starIdx = Math.min(2, Math.max(0, stars - 1));
+  const form = w.starForms[starIdx];
+  const formTxt = wTxt.starForms[starIdx] ?? form;
   return {
-    name: form.name,
+    name: formTxt.name,
     svgPath: form.svgPath,
     element: w.element,
     baseAtk: w.baseAtk,
@@ -304,7 +414,7 @@ export function getTowerDisplay(towerId: AnyTowerId, stars: 1 | 2 | 3 | 4): {
     rangePx: form.attackRangePx,
     critChance: w.critChance,
     critMult: w.critMult,
-    ccSummary: w.ccSummary,
+    ccSummary: wTxt.ccSummary,
   };
 }
 
@@ -412,29 +522,25 @@ export function advanceQuestIf(stepExpected: number, bonusCoins = 0): void {
   }
 }
 
+export function getSlotCenterWu(slotIdx: number, chapterId?: number): { x: number; y: number } {
+  const chId = chapterId ?? appState.match?.chapterId ?? 1;
+  return getSlotPosition(slotIdx, chId);
+}
+
+export function getPartnerSlotCenterWu(partnerSlot: number): { x: number; y: number } {
+  const layout = getMapLayout(appState.match?.chapterId ?? 1);
+  const mr = layout.partnerMiniRect;
+  const miniCount = appState.coopPartner.miniTowers.length;
+  const offsetWu = (partnerSlot - (miniCount - 1) / 2) * 32;
+  return { x: mr.x + mr.w * 0.5 + offsetWu, y: mr.y + mr.h * 0.5 };
+}
+
 export function getSlotCenterNorm(slotIdx: number): { x: number; y: number } {
-  const wrap = document.querySelector('.unified-arena-wrap');
-  const cell = document.querySelector(`[data-board-idx="${slotIdx}"]`);
-  if (wrap && cell) {
-    const wr = wrap.getBoundingClientRect();
-    const cr = cell.getBoundingClientRect();
-    if (wr.width > 0 && wr.height > 0 && cr.width > 0) {
-      return {
-        x: (cr.left + cr.width * 0.5 - wr.left) / wr.width,
-        y: (cr.top + cr.height * 0.5 - wr.top) / wr.height,
-      };
-    }
-  }
-  const col = slotIdx % BOARD_COLS;
-  const row = Math.floor(slotIdx / BOARD_COLS);
-  return {
-    x: 0.22 + col * 0.16,
-    y: 0.478 + row * 0.1567,
-  };
+  const p = getSlotCenterWu(slotIdx);
+  return { x: p.x / WORLD_W, y: p.y / WORLD_H };
 }
 
 export function getPartnerSlotCenterNorm(partnerSlot: number): { x: number; y: number } {
-  const miniCount = appState.coopPartner.miniTowers.length;
-  const offset = (partnerSlot - (miniCount - 1) / 2) * 0.085;
-  return { x: 0.5 + offset, y: 0.21 };
+  const p = getPartnerSlotCenterWu(partnerSlot);
+  return { x: p.x / WORLD_W, y: p.y / WORLD_H };
 }

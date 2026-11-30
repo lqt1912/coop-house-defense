@@ -1,5 +1,7 @@
+import { WORLD_H } from '../constants';
 import { VOTE_CARD_MAP } from '../data/chapters';
 import { findFusionRecipe, WEAPON_MAP } from '../data/weapons';
+import { getFusionText, getVoteCardText, getWeaponText, t } from '../i18n';
 import {
   BOARD_TOTAL_SLOTS,
   DEFAULT_INITIAL_WEAPONS,
@@ -37,8 +39,24 @@ export interface ActionResult {
   state: MatchState;
   ok: boolean;
   error?: string;
+  errorKey?: string;
+  errorParams?: Record<string, string | number>;
   reactionTriggered?: ReactionDef;
   fusionCreated?: FusionRecipeDef;
+}
+
+function failAction(
+  state: MatchState,
+  errorKey: string,
+  errorParams?: Record<string, string | number>
+): ActionResult {
+  return {
+    state,
+    ok: false,
+    errorKey,
+    errorParams,
+    error: t(`errors:${errorKey}`, errorParams),
+  };
 }
 
 function getActiveDeck(save: PlayerSaveData): WeaponId[] {
@@ -80,7 +98,7 @@ export function applyMatchAction(
   nowMs?: number
 ): ActionResult {
   if (state.isGameOver || state.isVictory) {
-    return { state, ok: false, error: 'Trận đấu đã kết thúc!' };
+    return failAction(state, 'ACTION_UNAVAILABLE');
   }
 
   const currentMs = nowMs ?? state.elapsedMs;
@@ -89,13 +107,13 @@ export function applyMatchAction(
     case 'SUMMON': {
       const emptyIndex = state.board.findIndex((cell) => cell === null);
       if (emptyIndex < 0) {
-        return { state, ok: false, error: 'Bàn cờ đã đầy, hãy ghép hoặc dọn ô bừa bộn!' };
+        return failAction(state, 'BOARD_FULL');
       }
 
       const voteMods = getVoteModifiers(state.activeVoteCards);
       const effectiveCost = Math.max(15, state.summonCost - voteMods.summonDiscountGold);
       if (state.gold < effectiveCost) {
-        return { state, ok: false, error: 'Không đủ Vàng để triệu hồi!' };
+        return failAction(state, 'NOT_ENOUGH_GOLD', { need: effectiveCost });
       }
 
       const deck = getActiveDeck(save);
@@ -125,15 +143,18 @@ export function applyMatchAction(
         stars: summonedStars,
         level: metaLevel,
         targetPriority: 'FIRST',
+        cooldownRemainingMs: 0,
+        windupRemainingMs: 0,
+        shotsFiredCount: 0,
       };
-      next.lastEvent = `Triệu hồi ${WEAPON_MAP[pickedId].name} ${summonedStars} sao`;
+      next.lastEvent = `${getWeaponText(pickedId).name} (${summonedStars}★)`;
       return { state: next, ok: true };
     }
 
     case 'MERGE': {
       const { toIndex, fromIndex, fromReinforcementSlot } = action;
       if (toIndex < 0 || toIndex >= BOARD_TOTAL_SLOTS) {
-        return { state, ok: false, error: 'Ô đích không hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const rawTarget = state.board[toIndex];
       const fromReinforcement = fromReinforcementSlot !== undefined;
@@ -142,26 +163,29 @@ export function applyMatchAction(
         const slot = state.reinforcements[fromReinforcementSlot];
         const sourceUnit = slot ? slot.tower : null;
         if (!sourceUnit) {
-          return { state, ok: false, error: 'Không tìm thấy trụ nguồn để ghép!' };
+          return failAction(state, 'REINFORCE_EMPTY');
         }
         const next = cloneMatchState(state);
         const giftedFlags = applyMergedGiftedFlags(sourceUnit, sourceUnit, true, currentMs);
         next.board[toIndex] = {
           ...sourceUnit,
           kind: 'TOWER',
+          cooldownRemainingMs: 0,
+          windupRemainingMs: 0,
+          shotsFiredCount: 0,
           ...giftedFlags,
         };
         next.reinforcements[fromReinforcementSlot] = {
           slotIndex: fromReinforcementSlot,
           tower: null,
         };
-        next.lastEvent = 'Đã đặt Trụ Tiếp Viện xuống bàn (+20% Hưng Phấn)!';
+        next.lastEvent = t('combat:sentTowerToast');
         return { state: next, ok: true };
       }
 
       const targetCell = rawTarget;
       if (!targetCell || targetCell.kind !== 'TOWER') {
-        return { state, ok: false, error: 'Ô đích phải là một trụ hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
 
       let sourceCell: OccupiedCell | null = null;
@@ -171,14 +195,14 @@ export function applyMatchAction(
         sourceCell = slot ? slot.tower : null;
       } else {
         if (fromIndex === toIndex || fromIndex < 0 || fromIndex >= BOARD_TOTAL_SLOTS) {
-          return { state, ok: false, error: 'Ô nguồn ghép không hợp lệ!' };
+          return failAction(state, 'INVALID_CELL');
         }
         const cell = state.board[fromIndex];
         sourceCell = cell && cell.kind === 'TOWER' ? cell : null;
       }
 
       if (!sourceCell) {
-        return { state, ok: false, error: 'Không tìm thấy trụ nguồn để ghép!' };
+        return failAction(state, 'INVALID_CELL');
       }
 
       if (
@@ -200,6 +224,9 @@ export function applyMatchAction(
           stars: nextStars,
           level: Math.max(sourceCell.level, targetCell.level),
           targetPriority: targetCell.targetPriority,
+          cooldownRemainingMs: 0,
+          windupRemainingMs: 0,
+          shotsFiredCount: 0,
           ...giftedFlags,
         };
         if (fromReinforcement && fromReinforcementSlot !== undefined) {
@@ -210,7 +237,7 @@ export function applyMatchAction(
         } else {
           next.board[fromIndex] = null;
         }
-        next.lastEvent = `Ghép thành công lên ${nextStars} sao!`;
+        next.lastEvent = `${getWeaponText(targetCell.towerId).name} (${nextStars}★)`;
         return { state: next, ok: true };
       }
 
@@ -224,11 +251,7 @@ export function applyMatchAction(
           targetCell.towerId as WeaponId
         );
         if (!recipe) {
-          return {
-            state,
-            ok: false,
-            error: 'Hai trụ 3 sao này chưa khớp công thức 4 sao!',
-          };
+          return failAction(state, 'CANNOT_MERGE_PAIR');
         }
         const next = cloneMatchState(state);
         const giftedFlags = applyMergedGiftedFlags(
@@ -243,6 +266,9 @@ export function applyMatchAction(
           stars: 4,
           level: Math.max(sourceCell.level, targetCell.level),
           targetPriority: targetCell.targetPriority,
+          cooldownRemainingMs: 0,
+          windupRemainingMs: 0,
+          shotsFiredCount: 0,
           ...giftedFlags,
         };
         if (fromReinforcement && fromReinforcementSlot !== undefined) {
@@ -253,15 +279,13 @@ export function applyMatchAction(
         } else {
           next.board[fromIndex] = null;
         }
-        next.lastEvent = `Đột biến 4 sao: ${recipe.name}!`;
+        const fusionName = getFusionText(recipe.id).name;
+        next.lastEvent = t('combat:fusionBanner', { name: fusionName });
+        next.lastEventMsg = { key: 'combat:fusionBanner', params: { name: fusionName } };
         return { state: next, ok: true, fusionCreated: recipe };
       }
 
-      return {
-        state,
-        ok: false,
-        error: 'Chỉ ghép được 2 trụ cùng loại cùng sao hoặc công thức 4 sao!',
-      };
+      return failAction(state, 'CANNOT_MERGE_PAIR');
     }
 
     case 'MOVE': {
@@ -273,24 +297,24 @@ export function applyMatchAction(
         toIndex < 0 ||
         toIndex >= BOARD_TOTAL_SLOTS
       ) {
-        return { state, ok: false, error: 'Vị trí dời trụ không hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const fromCell = state.board[fromIndex];
       const toCell = state.board[toIndex];
       if (!fromCell || fromCell.kind !== 'TOWER') {
-        return { state, ok: false, error: 'Ô nguồn không có trụ để dời!' };
+        return failAction(state, 'INVALID_CELL');
       }
       if (toCell && toCell.kind === 'CLUTTER') {
-        return { state, ok: false, error: 'Cần dọn ô bừa bộn trước khi đặt trụ!' };
+        return failAction(state, 'INVALID_CELL');
       }
 
       const onCooldown = currentMs < state.moveCooldownUntilMs;
       if (onCooldown) {
         if (!payGoldOverride) {
-          return { state, ok: false, error: 'Dời trụ đang hồi chiêu 10 giây!' };
+          return failAction(state, 'MOVE_ON_COOLDOWN', { cost: MOVE_BYPASS_GOLD });
         }
         if (state.gold < MOVE_BYPASS_GOLD) {
-          return { state, ok: false, error: 'Không đủ 15 Vàng để dời trụ ngay!' };
+          return failAction(state, 'NOT_ENOUGH_GOLD', { need: MOVE_BYPASS_GOLD });
         }
       }
 
@@ -309,75 +333,79 @@ export function applyMatchAction(
 
       next.board[toIndex] = movedFrom;
       next.board[fromIndex] = movedTo;
-      next.lastEvent = onCooldown ? 'Dời trụ tức thì (-15 Vàng)' : 'Đã đổi vị trí trụ';
+      next.lastEvent = t('combat:moveReady');
       return { state: next, ok: true };
     }
 
     case 'SELL_TOWER': {
       const { index } = action;
       if (index < 0 || index >= BOARD_TOTAL_SLOTS) {
-        return { state, ok: false, error: 'Vị trí ô bán trụ không hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const cell = state.board[index];
       if (!cell || cell.kind !== 'TOWER') {
-        return { state, ok: false, error: 'Ô được chọn không có trụ để bán!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const refund = calculateSellRefund(state.summonCost, cell.stars);
       const next = cloneMatchState(state);
       next.gold += refund;
       next.board[index] = null;
-      next.lastEvent = `Đã bán trụ thu hồi +${refund} Vàng`;
+      next.lastEvent = t('combat:soldTowerToast', { gold: refund });
+      next.lastEventMsg = { key: 'combat:soldTowerToast', params: { gold: refund } };
       return { state: next, ok: true };
     }
 
     case 'CLEAN_CLUTTER': {
       const { index } = action;
       if (index < 0 || index >= BOARD_TOTAL_SLOTS) {
-        return { state, ok: false, error: 'Vị trí ô không hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const cell = state.board[index];
       if (!cell || cell.kind !== 'CLUTTER') {
-        return { state, ok: false, error: 'Ô này không có rác bừa bộn!' };
+        return failAction(state, 'INVALID_CELL');
       }
       if (state.gold < cell.cleanCostGold) {
-        return { state, ok: false, error: 'Không đủ Vàng để dọn ô bừa bộn!' };
+        return failAction(state, 'NOT_ENOUGH_GOLD', { need: cell.cleanCostGold });
       }
       const next = cloneMatchState(state);
       next.gold -= cell.cleanCostGold;
       next.board[index] = null;
-      next.lastEvent = `Đã dọn ${cell.propName} (-${cell.cleanCostGold}g)`;
+      next.lastEvent = t('combat:cleanedToast');
+      next.lastEventMsg = { key: 'combat:cleanedToast' };
       return { state: next, ok: true };
     }
 
     case 'CALL_WAVE_EARLY': {
       if (state.wave >= state.maxWaves) {
-        return { state, ok: false, error: 'Đã đến đợt quái cuối cùng!' };
+        return failAction(state, 'ACTION_UNAVAILABLE');
       }
       const next = cloneMatchState(state);
       next.gold += 15;
       next.wave += 1;
       const incoming = spawnWaveEnemies(next);
       next.enemies.push(...incoming);
-      next.lastEvent = `Gọi sớm Đợt ${next.wave} (+15 Vàng)!`;
+      next.lastEvent = t('combat:calledEarlyToast', { wave: next.wave, gold: 15 });
+      next.lastEventMsg = { key: 'combat:calledEarlyToast', params: { wave: next.wave, gold: 15 } };
       return { state: next, ok: true };
     }
 
     case 'SEND_TOWER': {
       const { fromIndex } = action;
       if (fromIndex < 0 || fromIndex >= BOARD_TOTAL_SLOTS) {
-        return { state, ok: false, error: 'Vị trí trụ gửi đi không hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const cell = state.board[fromIndex];
       if (!cell || cell.kind !== 'TOWER') {
-        return { state, ok: false, error: 'Ô được chọn không có trụ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       if (currentMs < state.reinforcementCooldownUntilMs) {
-        return { state, ok: false, error: 'Bắn trụ tiếp viện đang hồi chiêu 25 giây!' };
+        return failAction(state, 'REINFORCE_COOLDOWN');
       }
       const next = cloneMatchState(state);
       next.board[fromIndex] = null;
       next.reinforcementCooldownUntilMs = currentMs + REINFORCEMENT_COOLDOWN_MS;
-      next.lastEvent = 'Đã bắn trụ sang Ô Tiếp Viện đồng đội!';
+      next.lastEvent = t('combat:sentTowerToast');
+      next.lastEventMsg = { key: 'combat:sentTowerToast' };
       return { state: next, ok: true };
     }
 
@@ -396,7 +424,7 @@ export function applyMatchAction(
       }
 
       if (targetSlot === undefined) {
-        return { state, ok: false, error: 'Cả 2 Ô Tiếp Viện đều đã đầy!' };
+        return failAction(state, 'REINFORCE_SLOTS_FULL');
       }
 
       const next = cloneMatchState(state);
@@ -408,28 +436,31 @@ export function applyMatchAction(
           gifted: true,
           giftedPermBuff: true,
           giftedBuffUntilMs: currentMs + GIFTED_TEMP_BUFF_MS,
+          cooldownRemainingMs: 0,
+          windupRemainingMs: 0,
+          shotsFiredCount: 0,
         },
         senderName: action.senderName,
         receivedAtMs: currentMs,
       };
-      next.lastEvent = `Nhận trụ tiếp viện từ ${action.senderName} (+20% Hưng Phấn 20s)!`;
+      next.lastEvent = t('combat:sentTowerToast');
       return { state: next, ok: true };
     }
 
     case 'PARTNER_SHOOT': {
       const activeEnemies = state.enemies.filter((e) => e.hp > 0 && e.pathProgress >= 0);
       if (activeEnemies.length === 0) {
-        return { state, ok: false, error: 'Chưa có quái trên đường để đồng đội bắn!' };
+        return failAction(state, 'ACTION_UNAVAILABLE');
       }
 
-      const topLane = activeEnemies.filter((e) => e.y < 0.4);
+      const topLane = activeEnemies.filter((e) => e.y < WORLD_H * 0.42);
       const pool = topLane.length > 0 ? topLane : activeEnemies;
       pool.sort((a, b) => b.pathProgress - a.pathProgress);
 
       const next = cloneMatchState(state);
       const target = next.enemies.find((e) => e.id === pool[0].id);
       if (!target) {
-        return { state, ok: false, error: 'Không tìm thấy mục tiêu cho đồng đội!' };
+        return failAction(state, 'ACTION_UNAVAILABLE');
       }
 
       const weaponId =
@@ -471,17 +502,17 @@ export function applyMatchAction(
 
     case 'SEND_GOLD': {
       if (action.amount <= 0 || state.gold < action.amount) {
-        return { state, ok: false, error: 'Không đủ Vàng để gửi đồng đội!' };
+        return failAction(state, 'NOT_ENOUGH_GOLD', { need: Math.max(0, action.amount) });
       }
       const next = cloneMatchState(state);
       next.gold -= action.amount;
-      next.lastEvent = `Đã gửi ${action.amount} Vàng cho đồng đội`;
+      next.lastEvent = `+${action.amount}g`;
       return { state: next, ok: true };
     }
 
     case 'FUND_CANNON': {
       if (action.amount <= 0 || state.gold < action.amount) {
-        return { state, ok: false, error: 'Không đủ Vàng để góp đạn Đại Bác!' };
+        return failAction(state, 'NOT_ENOUGH_GOLD', { need: Math.max(0, action.amount) });
       }
       const next = cloneMatchState(state);
       next.gold -= action.amount;
@@ -514,9 +545,9 @@ export function applyMatchAction(
           reactionTriggered = triggeredList[0];
         }
         cleanupDefeatedEnemies(next);
-        next.lastEvent = 'Đại Bác Chung khai hỏa!';
+        next.lastEvent = t('combat:cannonLabel', { progress: 50 });
       } else {
-        next.lastEvent = `Đã góp ${action.amount}g vào Đại Bác Chung`;
+        next.lastEvent = t('combat:cannonLabel', { progress: next.cannonContribution });
       }
 
       return { state: next, ok: true, reactionTriggered };
@@ -525,14 +556,14 @@ export function applyMatchAction(
     case 'BONK': {
       const next = cloneMatchState(state);
       next.sharedUltimateGauge = Math.min(100, next.sharedUltimateGauge + 15);
-      next.lastEvent = `${action.senderName ?? 'Đồng đội'} Nhắc Nhẹ! (+15% nhịp đánh)`;
+      next.lastEvent = `${action.senderName ?? t('combat:botName')} +15%`;
       return { state: next, ok: true };
     }
 
     case 'VOTE_CARD': {
       const card = VOTE_CARD_MAP[action.cardId];
       if (!card) {
-        return { state, ok: false, error: 'Thẻ nâng cấp không tồn tại!' };
+        return failAction(state, 'NO_PENDING_VOTE');
       }
       const next = cloneMatchState(state);
       next.activeVoteCards.push(card.id);
@@ -541,19 +572,19 @@ export function applyMatchAction(
       }
       next.pendingVoteOptions = undefined;
       next.voteRerolled = false;
-      next.lastEvent = `Đã chọn thẻ: ${card.title}`;
+      next.lastEvent = getVoteCardText(card.id).title;
       return { state: next, ok: true };
     }
 
     case 'REROLL_VOTE': {
       if (!state.pendingVoteOptions || state.pendingVoteOptions.length === 0) {
-        return { state, ok: false, error: 'Hiện không có thẻ để đổi!' };
+        return failAction(state, 'NO_PENDING_VOTE');
       }
       if (state.voteRerolled) {
-        return { state, ok: false, error: 'Mỗi lượt chọn thẻ chỉ được đổi 1 lần!' };
+        return failAction(state, 'ALREADY_REROLLED');
       }
       if (state.gold < REROLL_VOTE_COST_GOLD) {
-        return { state, ok: false, error: `Không đủ ${REROLL_VOTE_COST_GOLD} Vàng để đổi thẻ!` };
+        return failAction(state, 'NOT_ENOUGH_GOLD', { need: REROLL_VOTE_COST_GOLD });
       }
       const next = cloneMatchState(state);
       next.gold -= REROLL_VOTE_COST_GOLD;
@@ -563,13 +594,14 @@ export function applyMatchAction(
         0x9e3779b9,
         new Set(state.pendingVoteOptions.map((c) => c.id))
       );
-      next.lastEvent = 'Đã đổi 3 thẻ chiến thuật mới (-25 Vàng)!';
+      next.lastEvent = t('combat:rerolledToast');
+      next.lastEventMsg = { key: 'combat:rerolledToast' };
       return { state: next, ok: true };
     }
 
     case 'ULTIMATE': {
       if (state.sharedUltimateGauge < 100) {
-        return { state, ok: false, error: 'Thanh Chiêu Cuối Chung chưa đầy 100%!' };
+        return failAction(state, 'ULTIMATE_NOT_READY');
       }
       const next = cloneMatchState(state);
       next.sharedUltimateGauge = 0;
@@ -581,18 +613,18 @@ export function applyMatchAction(
         next.totalDamageDealt += ultDmg;
       }
       cleanupDefeatedEnemies(next, false);
-      next.lastEvent = 'Siêu Chảo Chống Dính quét sạch toàn đường!';
+      next.lastEvent = t('combat:panReady');
       return { state: next, ok: true };
     }
 
     case 'SET_PRIORITY': {
       const { index, priority } = action;
       if (index < 0 || index >= BOARD_TOTAL_SLOTS) {
-        return { state, ok: false, error: 'Ô chọn không hợp lệ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const cell = state.board[index];
       if (!cell || cell.kind !== 'TOWER') {
-        return { state, ok: false, error: 'Ô được chọn không có trụ!' };
+        return failAction(state, 'INVALID_CELL');
       }
       const next = cloneMatchState(state);
       next.board[index] = { ...cell, targetPriority: priority };
@@ -615,20 +647,23 @@ export function applyMatchAction(
             stars: 2,
             level: Math.max(prevCell.level, cell.level),
             targetPriority: prevCell.targetPriority,
+            cooldownRemainingMs: 0,
+            windupRemainingMs: 0,
+            shotsFiredCount: 0,
             ...giftedFlags,
           };
           next.board[i] = null;
-          next.lastEvent = 'Auto-Merge ghép 1 sao lên 2 sao!';
+          next.lastEvent = `${getWeaponText(prevCell.towerId).name} (2★)`;
           return { state: next, ok: true };
         }
         firstByWeapon.set(cell.towerId, i);
       }
-      return { state, ok: false, error: 'Không có cặp trụ 1 sao cùng loại để ghép!' };
+      return failAction(state, 'CANNOT_MERGE_PAIR');
     }
 
     case 'PING': {
       const next = cloneMatchState(state);
-      next.lastEvent = `${action.senderName ?? 'Đồng đội'} đã đánh dấu bản đồ!`;
+      next.lastEvent = `${action.senderName ?? t('combat:botName')}: Ping!`;
       return { state: next, ok: true };
     }
   }

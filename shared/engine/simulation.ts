@@ -5,6 +5,10 @@ import { computeDailyMenuConfig, getVnDayKeyShared } from './rng';
 
 export * from './rng';
 export * from './pathing';
+export * from './spline';
+export * from './weapons';
+export * from './projectiles';
+export * from './hazards';
 export * from './economy';
 export * from './waves';
 export * from './actions';
@@ -69,6 +73,8 @@ export function createInitialMatchState(opts: {
       { slotIndex: 1, tower: null },
     ],
     enemies: [],
+    projectiles: [],
+    hazards: [],
     totalDamageDealt: 0,
     reactionsTriggered: 0,
     enemiesDefeated: 0,

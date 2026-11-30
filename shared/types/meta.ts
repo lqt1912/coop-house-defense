@@ -1,4 +1,4 @@
-import type { WeaponId } from './domain';
+import type { SupportedLocale, WeaponId } from './domain';
 import type { MatchAction } from './match';
 
 export type LeaderboardMode = 'tower' | 'coop' | 'daily';
@@ -47,6 +47,7 @@ export interface PlayerSaveData {
     autoMergeTower: boolean;
     loopTowerFloor: boolean;
     reduceMotion?: boolean;
+    language?: SupportedLocale;
   };
 }
 
@@ -106,5 +107,7 @@ export interface WSRelayMessage {
   peers?: string[];
   hasBotPartner?: boolean;
   message?: string;
+  eventKey?: string;
+  eventParams?: Record<string, string | number>;
   ts: number;
 }

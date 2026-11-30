@@ -3,7 +3,7 @@ import type { EnemyEntity } from '../protocol';
 import { hashEnemyId } from './rng';
 
 /** Returns normalized board coordinates for slot index [0..14]. */
-export function getSlotPosition(index: number): { x: number; y: number } {
+export function getSlotPositionNorm(index: number): { x: number; y: number } {
   const col = index % BOARD_COLS;
   const row = Math.floor(index / BOARD_COLS);
   return {
