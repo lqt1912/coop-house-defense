@@ -15,7 +15,7 @@ import {
 } from '@shared/engine/simulation';
 import { t } from '@shared/i18n';
 import type { CombatEvent, ViewportTransform } from '@shared/protocol';
-import {
+import type {
   Application,
   Container,
   Graphics,
@@ -44,24 +44,25 @@ export class PixiBattleRenderer implements IBattleRenderer {
   private hostEl: HTMLElement | null = null;
   private bgCanvas: HTMLCanvasElement | null = null;
   private fxCanvas: HTMLCanvasElement | null = null;
+  private pixiMod: typeof import('pixi.js') | null = null;
   private pixiApp: Application | null = null;
   private pixiReady = false;
   private pixiFailed = false;
   private initStarted = false;
 
-  private rootContainer = new Container();
-  private bgLayer = new Container();
-  private roadLayer = new Container();
-  private hazardLayer = new Container();
-  private entityLayer = new Container();
-  private projLayer = new Container();
-  private fxLayer = new Container();
+  private rootContainer: Container | null = null;
+  private bgLayer: Container | null = null;
+  private roadLayer: Container | null = null;
+  private hazardLayer: Container | null = null;
+  private entityLayer: Container | null = null;
+  private projLayer: Container | null = null;
+  private fxLayer: Container | null = null;
 
-  private bgGraphics = new Graphics();
-  private roadGraphics = new Graphics();
-  private hazardGraphics = new Graphics();
-  private rangeGraphics = new Graphics();
-  private fxGraphics = new Graphics();
+  private bgGraphics: Graphics | null = null;
+  private roadGraphics: Graphics | null = null;
+  private hazardGraphics: Graphics | null = null;
+  private rangeGraphics: Graphics | null = null;
+  private fxGraphics: Graphics | null = null;
   private gateLabel: Text | null = null;
   private potHpLabel: Text | null = null;
   private partnerLabel: Text | null = null;
@@ -71,7 +72,7 @@ export class PixiBattleRenderer implements IBattleRenderer {
   private enemySprites = new Map<string, Sprite>();
   private partnerMiniSprites: Sprite[] = [];
   private popupLabels: Text[] = [];
-  private enemyHpGraphics = new Graphics();
+  private enemyHpGraphics: Graphics | null = null;
   private potSprite: Sprite | null = null;
   private lastMapKey = '';
 
@@ -99,8 +100,9 @@ export class PixiBattleRenderer implements IBattleRenderer {
 
   private async initPixi(hostEl: HTMLElement, canvas: HTMLCanvasElement): Promise<void> {
     try {
+      const PIXI = await import('pixi.js');
       const rect = hostEl.getBoundingClientRect();
-      const app = new Application();
+      const app = new PIXI.Application();
       await app.init({
         canvas,
         width: Math.max(240, Math.round(rect.width || 360)),
@@ -118,14 +120,22 @@ export class PixiBattleRenderer implements IBattleRenderer {
         return;
       }
 
+      this.pixiMod = PIXI;
       this.pixiApp = app;
-      this.rootContainer.removeChildren();
-      this.bgLayer.removeChildren();
-      this.roadLayer.removeChildren();
-      this.hazardLayer.removeChildren();
-      this.entityLayer.removeChildren();
-      this.projLayer.removeChildren();
-      this.fxLayer.removeChildren();
+      this.rootContainer = new PIXI.Container();
+      this.bgLayer = new PIXI.Container();
+      this.roadLayer = new PIXI.Container();
+      this.hazardLayer = new PIXI.Container();
+      this.entityLayer = new PIXI.Container();
+      this.projLayer = new PIXI.Container();
+      this.fxLayer = new PIXI.Container();
+
+      this.bgGraphics = new PIXI.Graphics();
+      this.roadGraphics = new PIXI.Graphics();
+      this.hazardGraphics = new PIXI.Graphics();
+      this.rangeGraphics = new PIXI.Graphics();
+      this.enemyHpGraphics = new PIXI.Graphics();
+      this.fxGraphics = new PIXI.Graphics();
 
       this.bgLayer.addChild(this.bgGraphics);
       this.roadLayer.addChild(this.roadGraphics);
@@ -134,28 +144,28 @@ export class PixiBattleRenderer implements IBattleRenderer {
       this.entityLayer.addChild(this.enemyHpGraphics);
       this.fxLayer.addChild(this.fxGraphics);
 
-      this.gateLabel = new Text({
+      this.gateLabel = new PIXI.Text({
         text: t('combat:gateBadge'),
         style: { fontFamily: 'Nunito, Segoe UI, sans-serif', fontSize: 8, fontWeight: '900', fill: 0xfde68a },
       });
       this.gateLabel.anchor.set(0.5);
       this.roadLayer.addChild(this.gateLabel);
 
-      this.potHpLabel = new Text({
+      this.potHpLabel = new PIXI.Text({
         text: '20/20',
         style: { fontFamily: 'Nunito, Segoe UI, sans-serif', fontSize: 9, fontWeight: '900', fill: 0xffffff },
       });
       this.potHpLabel.anchor.set(0.5);
       this.roadLayer.addChild(this.potHpLabel);
 
-      this.partnerLabel = new Text({
+      this.partnerLabel = new PIXI.Text({
         text: '',
         style: { fontFamily: 'Nunito, Segoe UI, sans-serif', fontSize: 9, fontWeight: '900', fill: 0x78350f },
       });
       this.partnerLabel.anchor.set(0.5);
       this.roadLayer.addChild(this.partnerLabel);
 
-      this.reactionLabel = new Text({
+      this.reactionLabel = new PIXI.Text({
         text: '',
         style: { fontFamily: 'Nunito, Segoe UI, sans-serif', fontSize: 12, fontWeight: '900', fill: 0xfff8ec },
       });
@@ -188,6 +198,8 @@ export class PixiBattleRenderer implements IBattleRenderer {
   }
 
   private getOrCreateTexture(svgPath: string, alt: string): Texture | null {
+    const PIXI = this.pixiMod;
+    if (!PIXI) return null;
     const existing = this.textureCache.get(svgPath);
     if (existing) return existing;
     const img = getSpriteImage(svgPath, alt);
@@ -199,7 +211,7 @@ export class PixiBattleRenderer implements IBattleRenderer {
       const octx = off.getContext('2d');
       if (!octx) return null;
       octx.drawImage(img, 0, 0, 96, 96);
-      const tex = Texture.from(off);
+      const tex = PIXI.Texture.from(off);
       this.textureCache.set(svgPath, tex);
       return tex;
     } catch {
@@ -225,7 +237,29 @@ export class PixiBattleRenderer implements IBattleRenderer {
     const m = appState.match;
     if (!m || !this.hostEl) return null;
 
-    if (!this.pixiReady || !this.pixiApp) {
+    const PIXI = this.pixiMod;
+    const root = this.rootContainer;
+    const roadLayer = this.roadLayer;
+    const entityLayer = this.entityLayer;
+    const fxLayer = this.fxLayer;
+    const rangeGraphics = this.rangeGraphics;
+    const hazardGraphics = this.hazardGraphics;
+    const enemyHpGraphics = this.enemyHpGraphics;
+    const fxGraphics = this.fxGraphics;
+
+    if (
+      !this.pixiReady ||
+      !this.pixiApp ||
+      !PIXI ||
+      !root ||
+      !roadLayer ||
+      !entityLayer ||
+      !fxLayer ||
+      !rangeGraphics ||
+      !hazardGraphics ||
+      !enemyHpGraphics ||
+      !fxGraphics
+    ) {
       if (!this.bgCanvas) return null;
       return drawCanvas2dBattleframe(this.bgCanvas, this.fxCanvas, shake);
     }
@@ -245,13 +279,13 @@ export class PixiBattleRenderer implements IBattleRenderer {
 
     // Camera shake
     if (shake && (shake.shakeX !== 0 || shake.shakeY !== 0 || shake.shakeRot !== 0)) {
-      this.rootContainer.position.set(w * 0.5 + shake.shakeX, h * 0.5 + shake.shakeY);
-      this.rootContainer.pivot.set(w * 0.5, h * 0.5);
-      this.rootContainer.rotation = shake.shakeRot;
+      root.position.set(w * 0.5 + shake.shakeX, h * 0.5 + shake.shakeY);
+      root.pivot.set(w * 0.5, h * 0.5);
+      root.rotation = shake.shakeRot;
     } else {
-      this.rootContainer.position.set(0, 0);
-      this.rootContainer.pivot.set(0, 0);
-      this.rootContainer.rotation = 0;
+      root.position.set(0, 0);
+      root.pivot.set(0, 0);
+      root.rotation = 0;
     }
 
     const chapter = CHAPTER_MAP[m.chapterId] ?? CHAPTER_MAP[1];
@@ -273,9 +307,9 @@ export class PixiBattleRenderer implements IBattleRenderer {
     if (!this.potSprite) {
       const potTex = this.getOrCreateTexture('/assets/props/prop_clay_pot.svg', 'Pot');
       if (potTex) {
-        this.potSprite = new Sprite(potTex);
+        this.potSprite = new PIXI.Sprite(potTex);
         this.potSprite.anchor.set(0.5);
-        this.roadLayer.addChild(this.potSprite);
+        roadLayer.addChild(this.potSprite);
       }
     }
     if (this.potSprite) {
@@ -286,7 +320,7 @@ export class PixiBattleRenderer implements IBattleRenderer {
     }
 
     // Selected tower circular range indicator
-    this.rangeGraphics.clear();
+    rangeGraphics.clear();
     if (appState.selectedBoardIdx !== null) {
       const selCell = m.board[appState.selectedBoardIdx];
       if (selCell?.kind === 'TOWER') {
@@ -294,38 +328,38 @@ export class PixiBattleRenderer implements IBattleRenderer {
         const centerWu = getSlotPosition(appState.selectedBoardIdx, chapter.id);
         const center = worldToScreen(vt, centerWu.x, centerWu.y);
         const rPx = disp.rangePx * RANGE_PX_TO_WU * vt.scale;
-        this.rangeGraphics.circle(center.x, center.y, rPx);
-        this.rangeGraphics.fill({ color: 0x1d4ed8, alpha: 0.14 });
-        this.rangeGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.ceramicNavy), width: 2 });
+        rangeGraphics.circle(center.x, center.y, rPx);
+        rangeGraphics.fill({ color: 0x1d4ed8, alpha: 0.14 });
+        rangeGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.ceramicNavy), width: 2 });
       }
     }
 
     // Hazards
-    this.hazardGraphics.clear();
+    hazardGraphics.clear();
     for (const hObj of m.hazards ?? []) {
       const sp = worldToScreen(vt, hObj.x, hObj.y);
       const hr = Math.max(8, hObj.radiusWu * vt.scale);
       if (hObj.kind === 'SLIP_TRAP') {
-        this.hazardGraphics.ellipse(sp.x, sp.y + 4, hr * 0.9, hr * 0.55);
-        this.hazardGraphics.fill({ color: 0x38bdf8, alpha: 0.55 });
-        this.hazardGraphics.stroke({ color: 0x0284c7, width: 2 });
+        hazardGraphics.ellipse(sp.x, sp.y + 4, hr * 0.9, hr * 0.55);
+        hazardGraphics.fill({ color: 0x38bdf8, alpha: 0.55 });
+        hazardGraphics.stroke({ color: 0x0284c7, width: 2 });
       } else if (hObj.kind === 'TEDDY_BLOCKER') {
-        this.hazardGraphics.circle(sp.x, sp.y, hr * 0.72);
-        this.hazardGraphics.fill(0xf59e0b);
-        this.hazardGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
+        hazardGraphics.circle(sp.x, sp.y, hr * 0.72);
+        hazardGraphics.fill(0xf59e0b);
+        hazardGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
       } else if (hObj.kind === 'RC_CAR') {
-        this.hazardGraphics.roundRect(sp.x - hr * 0.7, sp.y - hr * 0.45, hr * 1.4, hr * 0.9, 4);
-        this.hazardGraphics.fill(0xef4444);
-        this.hazardGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
+        hazardGraphics.roundRect(sp.x - hr * 0.7, sp.y - hr * 0.45, hr * 1.4, hr * 0.9, 4);
+        hazardGraphics.fill(0xef4444);
+        hazardGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
       } else {
-        this.hazardGraphics.circle(sp.x, sp.y, hr * 0.7);
-        this.hazardGraphics.fill(0xfff8ec);
-        this.hazardGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
+        hazardGraphics.circle(sp.x, sp.y, hr * 0.7);
+        hazardGraphics.fill(0xfff8ec);
+        hazardGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
       }
     }
 
     // Enemies (sprites + crisp HP bars & status pips)
-    this.enemyHpGraphics.clear();
+    enemyHpGraphics.clear();
     const aliveIds = new Set<string>();
     for (const enemy of m.enemies) {
       if (enemy.pathProgress < 0) continue;
@@ -351,17 +385,17 @@ export class PixiBattleRenderer implements IBattleRenderer {
       }
 
       // Shadow
-      this.enemyHpGraphics.ellipse(sp.x, sp.y + size * 0.42, size * 0.34, size * 0.14);
-      this.enemyHpGraphics.fill({ color: 0x3b2010, alpha: enemy.isFlying ? 0.2 : 0.28 });
+      enemyHpGraphics.ellipse(sp.x, sp.y + size * 0.42, size * 0.34, size * 0.14);
+      enemyHpGraphics.fill({ color: 0x3b2010, alpha: enemy.isFlying ? 0.2 : 0.28 });
 
       let sprite = this.enemySprites.get(enemy.id);
       const tex = this.getOrCreateTexture(enemy.svgPath, enemy.name);
       if (tex) {
         if (!sprite) {
-          sprite = new Sprite(tex);
+          sprite = new PIXI.Sprite(tex);
           sprite.anchor.set(0.5);
           this.enemySprites.set(enemy.id, sprite);
-          this.entityLayer.addChild(sprite);
+          entityLayer.addChild(sprite);
         } else if (sprite.texture !== tex) {
           sprite.texture = tex;
         }
@@ -371,8 +405,8 @@ export class PixiBattleRenderer implements IBattleRenderer {
         sprite.height = size * recoil;
         sprite.scale.x = Math.abs(sprite.scale.x) * (facingX < 0 ? -1 : 1);
       } else {
-        this.enemyHpGraphics.circle(sp.x, sp.y + hop, size * 0.38);
-        this.enemyHpGraphics.fill(enemy.isBoss ? 0xbe123c : 0xef4444);
+        enemyHpGraphics.circle(sp.x, sp.y + hop, size * 0.38);
+        enemyHpGraphics.fill(enemy.isBoss ? 0xbe123c : 0xef4444);
       }
 
       // HP bar
@@ -381,10 +415,10 @@ export class PixiBattleRenderer implements IBattleRenderer {
       const bx = sp.x - barW * 0.5;
       const hpY = sp.y - size * 0.58 + hop;
       const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
-      this.enemyHpGraphics.rect(bx - 1, hpY - 1, barW + 2, barH + 2);
-      this.enemyHpGraphics.fill(hexToNumber(CRAFT_COLORS.woodOutline));
-      this.enemyHpGraphics.rect(bx, hpY, barW * pct, barH);
-      this.enemyHpGraphics.fill(
+      enemyHpGraphics.rect(bx - 1, hpY - 1, barW + 2, barH + 2);
+      enemyHpGraphics.fill(hexToNumber(CRAFT_COLORS.woodOutline));
+      enemyHpGraphics.rect(bx, hpY, barW * pct, barH);
+      enemyHpGraphics.fill(
         hexToNumber(enemy.isBoss ? CRAFT_COLORS.chiliCrimson : CRAFT_COLORS.pandanBright)
       );
 
@@ -393,9 +427,9 @@ export class PixiBattleRenderer implements IBattleRenderer {
         (k) => (enemy.statuses[k] ?? 0) > m.elapsedMs
       );
       activeEls.slice(0, 3).forEach((el, idx) => {
-        this.enemyHpGraphics.circle(sp.x - 6 + idx * 9, Math.max(4, hpY - 6), 3.6);
-        this.enemyHpGraphics.fill(hexToNumber(ELEMENT_COLOR[el] ?? '#F59E0B'));
-        this.enemyHpGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 1.5 });
+        enemyHpGraphics.circle(sp.x - 6 + idx * 9, Math.max(4, hpY - 6), 3.6);
+        enemyHpGraphics.fill(hexToNumber(ELEMENT_COLOR[el] ?? '#F59E0B'));
+        enemyHpGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 1.5 });
       });
     }
 
@@ -407,32 +441,32 @@ export class PixiBattleRenderer implements IBattleRenderer {
     }
 
     // Projectiles, Beams, Rings, Telegraphs, Particles
-    this.fxGraphics.clear();
+    fxGraphics.clear();
 
     for (const tel of vfx.telegraphs) {
       const sp = worldToScreen(vt, tel.x, tel.y);
       const prog = Math.min(1, tel.ageMs / tel.durMs);
-      this.fxGraphics.circle(sp.x, sp.y, (18 + prog * 18) * vt.scale);
-      this.fxGraphics.stroke({ color: 0xdc2626, width: 3, alpha: 1 - prog });
+      fxGraphics.circle(sp.x, sp.y, (18 + prog * 18) * vt.scale);
+      fxGraphics.stroke({ color: 0xdc2626, width: 3, alpha: 1 - prog });
     }
 
     for (const b of vfx.beams) {
       const p1 = worldToScreen(vt, b.fromX, b.fromY);
       const p2 = worldToScreen(vt, b.toX, b.toY);
       const alpha = Math.max(0, 1 - b.ageMs / b.durMs);
-      this.fxGraphics.moveTo(p1.x, p1.y);
-      this.fxGraphics.lineTo(p2.x, p2.y);
-      this.fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 6 * vt.scale, alpha });
-      this.fxGraphics.moveTo(p1.x, p1.y);
-      this.fxGraphics.lineTo(p2.x, p2.y);
-      this.fxGraphics.stroke({ color: hexToNumber(b.color), width: 3 * vt.scale, alpha });
+      fxGraphics.moveTo(p1.x, p1.y);
+      fxGraphics.lineTo(p2.x, p2.y);
+      fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 6 * vt.scale, alpha });
+      fxGraphics.moveTo(p1.x, p1.y);
+      fxGraphics.lineTo(p2.x, p2.y);
+      fxGraphics.stroke({ color: hexToNumber(b.color), width: 3 * vt.scale, alpha });
     }
 
     for (const r of vfx.rings) {
       const prog = Math.min(1, r.ageMs / r.durMs);
       const center = worldToScreen(vt, r.x, r.y);
-      this.fxGraphics.circle(center.x, center.y, Math.max(4, r.maxR * vt.scale * prog));
-      this.fxGraphics.stroke({ color: hexToNumber(r.color), width: 3.5, alpha: 1 - prog });
+      fxGraphics.circle(center.x, center.y, Math.max(4, r.maxR * vt.scale * prog));
+      fxGraphics.stroke({ color: hexToNumber(r.color), width: 3.5, alpha: 1 - prog });
     }
 
     // Authoritative projectiles from MatchState.projectiles
@@ -443,32 +477,32 @@ export class PixiBattleRenderer implements IBattleRenderer {
       const r = Math.max(3.5, (p.isCrit ? 6.2 : 4.6) * vt.scale);
 
       if (p.zArcWu > 1) {
-        this.fxGraphics.ellipse(shadowSp.x, shadowSp.y, r * 0.9, r * 0.45);
-        this.fxGraphics.fill({ color: 0x3b2010, alpha: 0.25 });
+        fxGraphics.ellipse(shadowSp.x, shadowSp.y, r * 0.9, r * 0.45);
+        fxGraphics.fill({ color: 0x3b2010, alpha: 0.25 });
       }
       if (p.element === 'SOUND') {
-        this.fxGraphics.circle(sp.x, sp.y, r * 1.15);
-        this.fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.tamarindGold), width: 2.6 });
+        fxGraphics.circle(sp.x, sp.y, r * 1.15);
+        fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.tamarindGold), width: 2.6 });
       } else {
-        this.fxGraphics.circle(sp.x, sp.y, r);
-        this.fxGraphics.fill(elColor);
-        this.fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
+        fxGraphics.circle(sp.x, sp.y, r);
+        fxGraphics.fill(elColor);
+        fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
       }
     }
 
     for (const ps of vfx.partnerShots) {
       const tProg = Math.min(1, ps.ageMs / ps.durMs);
       const sp = worldToScreen(vt, ps.x0 + (ps.x1 - ps.x0) * tProg, ps.y0 + (ps.y1 - ps.y0) * tProg);
-      this.fxGraphics.circle(sp.x, sp.y, ps.size * vt.scale);
-      this.fxGraphics.fill(hexToNumber(ps.color));
-      this.fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
+      fxGraphics.circle(sp.x, sp.y, ps.size * vt.scale);
+      fxGraphics.fill(hexToNumber(ps.color));
+      fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2 });
     }
 
     for (const part of getActiveParticles()) {
       const life = Math.max(0, 1 - part.ageMs / part.durMs);
       const sp = worldToScreen(vt, part.x, part.y);
-      this.fxGraphics.circle(sp.x, sp.y, Math.max(1.2, part.size * vt.scale * life));
-      this.fxGraphics.fill({ color: hexToNumber(part.color), alpha: life });
+      fxGraphics.circle(sp.x, sp.y, Math.max(1.2, part.size * vt.scale * life));
+      fxGraphics.fill({ color: hexToNumber(part.color), alpha: life });
     }
 
     // Floating damage & gold bounty popups
@@ -476,7 +510,7 @@ export class PixiBattleRenderer implements IBattleRenderer {
       const pop = vfx.popups[i];
       let lbl = this.popupLabels[i];
       if (!lbl) {
-        lbl = new Text({
+        lbl = new PIXI.Text({
           text: '',
           style: {
             fontFamily: 'Nunito, Segoe UI, sans-serif',
@@ -488,7 +522,7 @@ export class PixiBattleRenderer implements IBattleRenderer {
         });
         lbl.anchor.set(0.5);
         this.popupLabels.push(lbl);
-        this.fxLayer.addChild(lbl);
+        fxLayer.addChild(lbl);
       }
       const sp = worldToScreen(vt, pop.x, pop.y);
       const alpha = Math.max(0, 1 - pop.ageMs / pop.durMs);
@@ -508,9 +542,9 @@ export class PixiBattleRenderer implements IBattleRenderer {
         this.reactionLabel.text = appState.lastReactionBanner.text;
         this.reactionLabel.position.set(bp.x, bp.y);
         this.reactionLabel.visible = true;
-        this.fxGraphics.roundRect(bp.x - 86, bp.y - 12, 172, 24, 12);
-        this.fxGraphics.fill(hexToNumber(CRAFT_COLORS.chiliCrimson));
-        this.fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2.5 });
+        fxGraphics.roundRect(bp.x - 86, bp.y - 12, 172, 24, 12);
+        fxGraphics.fill(hexToNumber(CRAFT_COLORS.chiliCrimson));
+        fxGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2.5 });
       } else {
         this.reactionLabel.visible = false;
       }
@@ -529,17 +563,23 @@ export class PixiBattleRenderer implements IBattleRenderer {
     luts: ReturnType<typeof buildChapterLuts>,
     layout: ReturnType<typeof getMapLayout>
   ): void {
-    this.bgGraphics.clear();
-    this.bgGraphics.rect(0, 0, w, h);
-    this.bgGraphics.fill(hexToNumber(paletteBg));
+    const PIXI = this.pixiMod;
+    const bgGraphics = this.bgGraphics;
+    const roadGraphics = this.roadGraphics;
+    const roadLayer = this.roadLayer;
+    if (!PIXI || !bgGraphics || !roadGraphics || !roadLayer) return;
+
+    bgGraphics.clear();
+    bgGraphics.rect(0, 0, w, h);
+    bgGraphics.fill(hexToNumber(paletteBg));
 
     const tileSize = Math.max(16, 26 * vt.scale);
     const tileHex = hexToNumber(paletteTile);
     for (let gx = 0; gx < w; gx += tileSize) {
       for (let gy = 0; gy < h; gy += tileSize) {
         if (((Math.floor(gx / tileSize) + Math.floor(gy / tileSize)) | 0) % 2 === 0) {
-          this.bgGraphics.rect(gx, gy, tileSize, tileSize);
-          this.bgGraphics.fill({ color: tileHex, alpha: 0.35 });
+          bgGraphics.rect(gx, gy, tileSize, tileSize);
+          bgGraphics.fill({ color: tileHex, alpha: 0.35 });
         }
       }
     }
@@ -547,47 +587,47 @@ export class PixiBattleRenderer implements IBattleRenderer {
     const firstSlot = rectWuToScreen(vt, getSlotRect(0, chapterId));
     const lastSlot = rectWuToScreen(vt, getSlotRect(14, chapterId));
     const trayPad = 6 * vt.scale;
-    this.bgGraphics.roundRect(
+    bgGraphics.roundRect(
       firstSlot.left - trayPad,
       firstSlot.top - trayPad,
       lastSlot.left + lastSlot.width - firstSlot.left + trayPad * 2,
       lastSlot.top + lastSlot.height - firstSlot.top + trayPad * 2,
       12 * vt.scale
     );
-    this.bgGraphics.fill({ color: 0xfff8ec, alpha: 0.42 });
-    this.bgGraphics.stroke({ color: 0x78350f, alpha: 0.28, width: 2 });
+    bgGraphics.fill({ color: 0xfff8ec, alpha: 0.42 });
+    bgGraphics.stroke({ color: 0x78350f, alpha: 0.28, width: 2 });
 
-    this.roadGraphics.clear();
+    roadGraphics.clear();
     for (const lut of luts) {
       if (lut.samples.length < 2) continue;
-      this.roadGraphics.moveTo(
+      roadGraphics.moveTo(
         worldToScreen(vt, lut.samples[0].x, lut.samples[0].y).x,
         worldToScreen(vt, lut.samples[0].x, lut.samples[0].y).y
       );
       for (let i = 2; i < lut.samples.length; i += 2) {
         const sp = worldToScreen(vt, lut.samples[i].x, lut.samples[i].y);
-        this.roadGraphics.lineTo(sp.x, sp.y);
+        roadGraphics.lineTo(sp.x, sp.y);
       }
       const last = lut.samples[lut.samples.length - 1];
       const spLast = worldToScreen(vt, last.x, last.y);
-      this.roadGraphics.lineTo(spLast.x, spLast.y);
-      this.roadGraphics.stroke({
+      roadGraphics.lineTo(spLast.x, spLast.y);
+      roadGraphics.stroke({
         color: hexToNumber(CRAFT_COLORS.woodOutline),
         width: ROAD_HALF_WIDTH_WU * 2 * vt.scale,
         cap: 'round',
         join: 'round',
       });
 
-      this.roadGraphics.moveTo(
+      roadGraphics.moveTo(
         worldToScreen(vt, lut.samples[0].x, lut.samples[0].y).x,
         worldToScreen(vt, lut.samples[0].x, lut.samples[0].y).y
       );
       for (let i = 2; i < lut.samples.length; i += 2) {
         const sp = worldToScreen(vt, lut.samples[i].x, lut.samples[i].y);
-        this.roadGraphics.lineTo(sp.x, sp.y);
+        roadGraphics.lineTo(sp.x, sp.y);
       }
-      this.roadGraphics.lineTo(spLast.x, spLast.y);
-      this.roadGraphics.stroke({
+      roadGraphics.lineTo(spLast.x, spLast.y);
+      roadGraphics.stroke({
         color: hexToNumber(CRAFT_COLORS.tamarindLight),
         width: ROAD_HALF_WIDTH_WU * 1.45 * vt.scale,
         cap: 'round',
@@ -599,11 +639,11 @@ export class PixiBattleRenderer implements IBattleRenderer {
     if (gateSample && this.gateLabel) {
       const gp = worldToScreen(vt, gateSample.x, gateSample.y);
       const rGate = Math.max(9, 12 * vt.scale);
-      this.roadGraphics.circle(gp.x, gp.y, rGate);
-      this.roadGraphics.fill(hexToNumber(CRAFT_COLORS.chiliCrimson));
-      this.roadGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2.5 });
-      this.roadGraphics.roundRect(gp.x - 16, gp.y + rGate * 0.8, 32, 13, 6);
-      this.roadGraphics.fill(hexToNumber(CRAFT_COLORS.woodOutline));
+      roadGraphics.circle(gp.x, gp.y, rGate);
+      roadGraphics.fill(hexToNumber(CRAFT_COLORS.chiliCrimson));
+      roadGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 2.5 });
+      roadGraphics.roundRect(gp.x - 16, gp.y + rGate * 0.8, 32, 13, 6);
+      roadGraphics.fill(hexToNumber(CRAFT_COLORS.woodOutline));
       this.gateLabel.text = t('combat:gateBadge');
       this.gateLabel.position.set(gp.x, gp.y + rGate * 0.8 + 6.5);
     }
@@ -617,9 +657,9 @@ export class PixiBattleRenderer implements IBattleRenderer {
         const mr = layout.partnerMiniRect;
         const ms = worldToScreen(vt, mr.x + mr.w * 0.5, mr.y + mr.h * 0.5);
         const cardW = Math.min(w - 16, Math.max(132, mr.w * vt.scale));
-        this.roadGraphics.roundRect(ms.x - cardW * 0.5, ms.y - 24, cardW, 42, 12);
-        this.roadGraphics.fill({ color: 0xfff8ec, alpha: 0.92 });
-        this.roadGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.chiliCrimson), width: 2 });
+        roadGraphics.roundRect(ms.x - cardW * 0.5, ms.y - 24, cardW, 42, 12);
+        roadGraphics.fill({ color: 0xfff8ec, alpha: 0.92 });
+        roadGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.chiliCrimson), width: 2 });
         this.partnerLabel.visible = true;
         this.partnerLabel.text = t('combat:partnerBoard', { name: appState.coopPartner.name });
         this.partnerLabel.position.set(ms.x, ms.y - 13);
@@ -631,17 +671,17 @@ export class PixiBattleRenderer implements IBattleRenderer {
           const wDef = WEAPON_MAP[pt.weaponId] ?? WEAPON_MAP.duck;
           const sForm = wDef.starForms[pt.stars - 1];
           const px = startX + i * stepPx;
-          this.roadGraphics.roundRect(px - 12, ms.y - 9, 24, 21, 6);
-          this.roadGraphics.fill(0xffffff);
-          this.roadGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 1.6 });
+          roadGraphics.roundRect(px - 12, ms.y - 9, 24, 21, 6);
+          roadGraphics.fill(0xffffff);
+          roadGraphics.stroke({ color: hexToNumber(CRAFT_COLORS.woodOutline), width: 1.6 });
           const tex = this.getOrCreateTexture(sForm.svgPath, wDef.name);
           if (tex) {
-            const sp = new Sprite(tex);
+            const sp = new PIXI.Sprite(tex);
             sp.anchor.set(0.5);
             sp.position.set(px, ms.y + 1);
             sp.width = 18;
             sp.height = 18;
-            this.roadLayer.addChild(sp);
+            roadLayer.addChild(sp);
             this.partnerMiniSprites.push(sp);
           }
         }
@@ -662,6 +702,23 @@ export class PixiBattleRenderer implements IBattleRenderer {
       this.potSprite.destroy();
       this.potSprite = null;
     }
+    this.rootContainer = null;
+    this.bgLayer = null;
+    this.roadLayer = null;
+    this.hazardLayer = null;
+    this.entityLayer = null;
+    this.projLayer = null;
+    this.fxLayer = null;
+    this.bgGraphics = null;
+    this.roadGraphics = null;
+    this.hazardGraphics = null;
+    this.rangeGraphics = null;
+    this.enemyHpGraphics = null;
+    this.fxGraphics = null;
+    this.gateLabel = null;
+    this.potHpLabel = null;
+    this.partnerLabel = null;
+    this.reactionLabel = null;
     if (this.pixiApp) {
       try {
         this.pixiApp.destroy(false, { children: true });

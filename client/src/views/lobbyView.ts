@@ -669,6 +669,11 @@ export function renderLobbySettings(): string {
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:13px;font-weight:800;">${escapeHtml(t('ui:settings.bgmLabel'))}</span>
+          <button id="btn-set-bgm" class="btn-3d ${!s.bgmMuted ? 'btn-green' : 'btn-red'} btn-compact">${s.bgmMuted ? escapeHtml(t('ui:settings.bgmOff')) : escapeHtml(t('ui:settings.bgmOn'))}</button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;">
           <span style="font-size:13px;font-weight:800;">${escapeHtml(t('ui:settings.fpsLabel'))}</span>
           <button id="btn-set-fps" class="btn-3d ${s.batterySaver30Fps ? 'btn-chili' : 'btn-cream'} btn-compact">${s.batterySaver30Fps ? t('ui:settings.fps30') : t('ui:settings.fps60')}</button>
         </div>

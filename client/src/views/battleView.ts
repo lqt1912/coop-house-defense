@@ -121,9 +121,11 @@ export function renderBattleScreen(): string {
 
   const canRerollVote = !m.voteRerolled && m.gold >= REROLL_VOTE_COST_GOLD;
   const secOpacity = disclosure.showSecondaryDock ? '1' : '0.68';
+  const showBuffsBtn = m.mode !== 'FTUE' || m.activeVoteCards.length > 0;
+  const reduceMotionCls = appState.boot?.saveData.settings.reduceMotion ? 'is-reduce-motion' : '';
 
   return `
-    <section class="battle-wrap">
+    <section class="battle-wrap ${reduceMotionCls}">
       <header class="battle-hud">
         <button id="btn-exit-battle" class="btn-3d btn-cream" style="padding:0 10px;border-width:2px;box-shadow:0 2px 0 #3B2010;font-size:12px;">${t('combat:exitBtn')}</button>
         <div class="currency-chip">
@@ -153,11 +155,16 @@ export function renderBattleScreen(): string {
               : `<span id="hud-wave-preview" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:#FDE68A;">${escapeHtml(wavePreview.summary)}</span>`
           }
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
           <span id="hud-move-cd" style="font-size:10px;color:${onMoveCd ? '#F59E0B' : '#22C55E'};">${onMoveCd ? t('combat:moveCooldown', { sec: Math.ceil((m.moveCooldownUntilMs - m.elapsedMs) / 1000) }) : t('combat:moveReady')}</span>
           ${
+            showBuffsBtn
+              ? `<button id="btn-battle-buffs" class="btn-3d btn-cream" style="padding:2px 7px;font-size:10px;border-width:2px;box-shadow:0 2px 0 #3B2010;">${t('combat:buffsBtn', { count: m.activeVoteCards.length })}</button>`
+              : ''
+          }
+          ${
             canCallEarly
-              ? `<button id="btn-call-wave-early" class="btn-3d btn-gold" style="padding:2px 8px;font-size:10px;border-width:2px;box-shadow:0 2px 0 #3B2010;">${t('combat:callEarly', { gold: 15 })}</button>`
+              ? `<button id="btn-call-wave-early" class="btn-3d btn-gold" style="padding:2px 7px;font-size:10px;border-width:2px;box-shadow:0 2px 0 #3B2010;">${t('combat:callEarly', { gold: 15 })}</button>`
               : ''
           }
         </div>
@@ -222,20 +229,21 @@ export function renderBattleScreen(): string {
 
               const disp = getTowerDisplay(cell.towerId, cell.stars);
               const hintClass = isFusionHint ? 'hint-purple' : isMergeHint ? 'hint-green' : '';
+              const animDelaySec = (((idx % 5) * 0.27 + Math.floor(idx / 5) * 0.41)).toFixed(2);
               return `
                 <button
                   class="board-cell has-tower star-${cell.stars} ${isSelected ? 'is-selected' : ''} ${hintClass} ${isFtueHighlight ? 'ftue-spotlight-ring' : ''}"
                   data-board-idx="${idx}"
                   aria-label="${escapeHtml(t('combat:tileTowerAria', { name: disp.name, stars: cell.stars }))}"
                 >
-                  <div style="width:30px;height:30px;">${getSvgMarkup(disp.svgPath, disp.name)}</div>
-                  <span style="position:absolute;top:1px;right:2px;background:#3B2010;color:#FDE68A;font-size:8px;font-weight:900;padding:0 3px;border-radius:999px;">${cell.stars}★</span>
+                  <div class="tower-sprite-stage star-anim-${cell.stars}" style="animation-delay:-${animDelaySec}s;">${getSvgMarkup(disp.svgPath, disp.name)}</div>
+                  <span style="position:absolute;top:1px;right:2px;z-index:2;background:#3B2010;color:#FDE68A;font-size:8px;font-weight:900;padding:0 3px;border-radius:999px;">${cell.stars}★</span>
                   ${
                     isMergeHint && !isFusionHint
-                      ? `<span style="position:absolute;bottom:1px;right:2px;background:#15803D;color:#FFFFFF;font-size:7px;font-weight:900;padding:0 3px;border-radius:6px;">${t('combat:mergeTag')}</span>`
+                      ? `<span style="position:absolute;bottom:1px;right:2px;z-index:2;background:#15803D;color:#FFFFFF;font-size:7px;font-weight:900;padding:0 3px;border-radius:6px;">${t('combat:mergeTag')}</span>`
                       : ''
                   }
-                  ${cell.gifted ? `<span style="position:absolute;bottom:1px;left:2px;background:#F472B6;color:#3B2010;font-size:7px;font-weight:900;padding:0 3px;border-radius:6px;">${t('combat:giftedTag')}</span>` : ''}
+                  ${cell.gifted ? `<span style="position:absolute;bottom:1px;left:2px;z-index:2;background:#F472B6;color:#3B2010;font-size:7px;font-weight:900;padding:0 3px;border-radius:6px;">${t('combat:giftedTag')}</span>` : ''}
                 </button>
               `;
             })

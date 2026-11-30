@@ -3,13 +3,18 @@ import type { LeaderboardMode, TargetPriority, WeaponId } from '@shared/protocol
 import { WEAPON_MAP } from '@shared/data/weapons';
 import { upgradeGearWithPity } from '@shared/engine/simulation';
 import {
+  isBgmEnabled,
   isMuted,
+  isSfxOnlyMuted,
   playBonk,
   playButton,
   playGachaTear,
   playMerge,
   playVictory,
+  setBgmEnabled,
   setMuted,
+  setSfxOnlyMuted,
+  unlockAudio,
 } from '../audio/sfx';
 import {
   dispatchAction,
@@ -77,6 +82,8 @@ export function bindAppEvents(deps: {
     const next = !isMuted();
     setMuted(next);
     appState.boot.saveData.settings.sfxMuted = next;
+    appState.boot.saveData.settings.bgmMuted = next;
+    if (!next) unlockAudio();
     persistLocal(true);
     render();
   });
@@ -374,9 +381,19 @@ export function bindAppEvents(deps: {
 
   on('btn-set-mute', () => {
     if (!appState.boot) return;
-    const next = !isMuted();
-    setMuted(next);
+    const next = !isSfxOnlyMuted();
+    setSfxOnlyMuted(next);
     appState.boot.saveData.settings.sfxMuted = next;
+    if (!next) unlockAudio();
+    persistLocal(true);
+    render();
+  });
+  on('btn-set-bgm', () => {
+    if (!appState.boot) return;
+    const nextMuted = isBgmEnabled();
+    setBgmEnabled(!nextMuted);
+    appState.boot.saveData.settings.bgmMuted = nextMuted;
+    if (!nextMuted) unlockAudio();
     persistLocal(true);
     render();
   });
@@ -417,6 +434,11 @@ export function bindAppEvents(deps: {
     render();
   });
   on('btn-call-wave-early', () => dispatchAction({ type: 'CALL_WAVE_EARLY' }));
+  on('btn-battle-buffs', () => {
+    playButton();
+    appState.modal = 'battle_buffs';
+    renderModalOnly();
+  });
   on('btn-skip-ftue', () => {
     if (appState.boot) { appState.boot.saveData.ftueCompleted = true; advanceQuestIf(1, 0); persistLocal(true); }
     exitMatchToLobby();

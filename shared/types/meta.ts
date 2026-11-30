@@ -47,6 +47,7 @@ export interface PlayerSaveData {
     autoMergeTower: boolean;
     loopTowerFloor: boolean;
     reduceMotion?: boolean;
+    bgmMuted?: boolean;
     language?: SupportedLocale;
   };
 }
@@ -67,6 +68,7 @@ export interface BootResponse {
   saveVersion: number;
   stateSig: string;
   serverTimeMs: number;
+  sessionToken?: string;
 }
 
 export interface SyncRequest {

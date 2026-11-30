@@ -31,9 +31,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/pixi.js') || id.includes('node_modules\\pixi.js')) {
-            return 'vendor-pixi';
-          }
           if (id.includes('node_modules/@tweenjs') || id.includes('node_modules\\@tweenjs')) {
             return 'vendor-tween';
           }

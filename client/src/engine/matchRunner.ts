@@ -66,6 +66,24 @@ import {
   triggerHitStop,
 } from '../vfx/juiceEngine';
 
+const firingSlotTimers = new Map<number, number>();
+
+function pulseBoardSlotFiring(slotIdx: number): void {
+  if (typeof document === 'undefined' || slotIdx < 0) return;
+  const el = document.querySelector(`[data-board-idx="${slotIdx}"]`);
+  if (!el) return;
+  el.classList.add('is-firing');
+  const prev = firingSlotTimers.get(slotIdx);
+  if (prev !== undefined) window.clearTimeout(prev);
+  firingSlotTimers.set(
+    slotIdx,
+    window.setTimeout(() => {
+      firingSlotTimers.delete(slotIdx);
+      document.querySelector(`[data-board-idx="${slotIdx}"]`)?.classList.remove('is-firing');
+    }, 140),
+  );
+}
+
 export interface MatchRunnerUiHooks {
   render: () => void;
   renderModalOnly: () => void;
@@ -402,6 +420,7 @@ export function startBattleLoop(): void {
       for (const ev of stepRes.combatEvents) {
         if (ev.type === 'TOWER_WINDUP') {
           triggerSlotBounce(ev.slotIndex, 'windup', reduceMotion);
+          if (!reduceMotion) pulseBoardSlotFiring(ev.slotIndex);
         } else if (ev.type === 'PROJECTILE_FIRED') {
           playShootTick(false);
         } else if (ev.type === 'PROJECTILE_IMPACT') {

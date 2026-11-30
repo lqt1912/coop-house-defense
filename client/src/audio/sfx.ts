@@ -1,4 +1,4 @@
-import { setBgmMuted, unlockBgm } from './bgmHowler';
+import { isBgmMuted, setBgmMode, setBgmMuted, unlockBgm, type BgmScene } from './bgmHowler';
 import {
   isZzfxMuted,
   playZzfxPreset,
@@ -6,21 +6,45 @@ import {
   unlockZzfx,
 } from './sfxZzfx';
 
-let mutedFlag = false;
+let sfxMutedFlag = false;
+let bgmEnabledFlag = true;
 
 export function unlockAudio(): void {
   unlockZzfx();
   unlockBgm();
 }
 
+export function setSfxOnlyMuted(muted: boolean): void {
+  sfxMutedFlag = muted;
+  setZzfxMuted(muted);
+}
+
+export function isSfxOnlyMuted(): boolean {
+  return sfxMutedFlag || isZzfxMuted();
+}
+
+export function setBgmEnabled(enabled: boolean): void {
+  bgmEnabledFlag = enabled;
+  setBgmMuted(!enabled);
+}
+
+export function isBgmEnabled(): boolean {
+  return bgmEnabledFlag && !isBgmMuted();
+}
+
+export function setMusicScene(scene: BgmScene): void {
+  setBgmMode(scene);
+}
+
 export function setMuted(muted: boolean): void {
-  mutedFlag = muted;
+  sfxMutedFlag = muted;
+  bgmEnabledFlag = !muted;
   setZzfxMuted(muted);
   setBgmMuted(muted);
 }
 
 export function isMuted(): boolean {
-  return mutedFlag || isZzfxMuted();
+  return (sfxMutedFlag || isZzfxMuted()) && !isBgmEnabled();
 }
 
 export function playButton(): void {

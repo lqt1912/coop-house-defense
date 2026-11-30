@@ -1,11 +1,13 @@
 import type { FusionRecipeDef, TargetPriority } from '@shared/protocol';
+import { VOTE_CARD_MAP } from '@shared/data/chapters';
 import { FUSIONS, REACTIONS, WEAPONS, WEAPON_MAP } from '@shared/data/weapons';
-import { STAR_SPD_MULT, calculateTowerDamage } from '@shared/engine/simulation';
+import { STAR_SPD_MULT, calculateTowerDamage, getVoteModifiers } from '@shared/engine/simulation';
 import {
   getElementLabel,
   getFusionText,
   getRarityLabel,
   getReactionText,
+  getVoteCardText,
   getWeaponText,
   t,
 } from '@shared/i18n';
@@ -31,6 +33,62 @@ import {
 export function renderModal(): string {
   const boot = appState.boot!;
   if (!appState.modal) return '';
+
+  if (appState.modal === 'battle_buffs' && appState.match) {
+    const m = appState.match;
+    const mods = getVoteModifiers(m.activeVoteCards);
+    const atkPct = Math.round((mods.atkMult - 1) * 100);
+    const spdPct = Math.round((mods.speedMult - 1) * 100);
+    const reactPct = Math.round((mods.reactionDmgMult - 1) * 100);
+    const dblPct = Math.round(mods.doubleStarChance * 100);
+
+    return `
+      <div class="modal-overlay" id="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" style="gap:10px;max-height:82dvh;overflow-y:auto;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:16px;font-weight:900;">${escapeHtml(t('combat:buffsModalTitle'))} (${m.activeVoteCards.length})</span>
+            <button id="btn-close-modal" class="btn-3d btn-red" style="width:44px;padding:0;" aria-label="${escapeHtml(t('ui:common.close'))}">
+              <span style="width:18px;height:18px;display:block;">${iconClose()}</span>
+            </button>
+          </div>
+
+          <div class="card-amber" style="display:flex;flex-direction:column;gap:6px;">
+            <div style="font-size:12px;font-weight:900;color:#78350F;">${escapeHtml(t('combat:buffsSummaryTitle'))}</div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:12px;font-weight:800;">
+              <div class="card-cream" style="padding:6px 8px;">${escapeHtml(t('combat:buffStatAtk'))}: <strong>${atkPct >= 0 ? `+${atkPct}%` : `${atkPct}%`}</strong></div>
+              <div class="card-cream" style="padding:6px 8px;">${escapeHtml(t('combat:buffStatSpd'))}: <strong>${spdPct >= 0 ? `+${spdPct}%` : `${spdPct}%`}</strong></div>
+              <div class="card-cream" style="padding:6px 8px;">${escapeHtml(t('combat:buffStatDiscount'))}: <strong>-${mods.summonDiscountGold}g</strong></div>
+              <div class="card-cream" style="padding:6px 8px;">${escapeHtml(t('combat:buffStatReaction'))}: <strong>+${reactPct}%</strong></div>
+              <div class="card-cream" style="padding:6px 8px;">${escapeHtml(t('combat:buffStatChain'))}: <strong>+${mods.extraChainTargets}</strong></div>
+              <div class="card-cream" style="padding:6px 8px;">${escapeHtml(t('combat:buffStatDoubleStar'))}: <strong>${dblPct}%</strong></div>
+            </div>
+          </div>
+
+          ${
+            m.activeVoteCards.length === 0
+              ? `<div class="card-cream" style="font-size:12px;font-weight:800;color:#78350F;text-align:center;">${escapeHtml(t('combat:buffsEmpty'))}</div>`
+              : `<div style="display:flex;flex-direction:column;gap:6px;">
+                  ${m.activeVoteCards
+                    .map((cardId) => {
+                      const def = VOTE_CARD_MAP[cardId];
+                      const txt = getVoteCardText(cardId);
+                      return `
+                        <div class="card-cream" style="display:flex;flex-direction:column;gap:3px;padding:8px 10px;">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                            <span style="font-size:13px;font-weight:900;">${escapeHtml(txt.title)}</span>
+                            <span class="pill" style="background:#FDE68A;font-size:10px;">${escapeHtml(def?.category ?? 'BUFF')}</span>
+                          </div>
+                          <div style="font-size:11px;font-weight:700;color:#78350F;">${escapeHtml(txt.desc)}</div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+          }
+        </div>
+      </div>
+    `;
+  }
 
   if (appState.modal === 'confirm_exit') {
     return `

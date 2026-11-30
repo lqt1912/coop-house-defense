@@ -19,11 +19,13 @@ const UPSERT_LEADERBOARD_SQL = `
     ?, ?
   )
   ON CONFLICT(user_id, mode) DO UPDATE SET
-    score = excluded.score,
+    score = MAX(leaderboards.score, excluded.score),
     nickname = excluded.nickname,
     partner_nickname = excluded.partner_nickname,
     updated_at = excluded.updated_at
   WHERE excluded.score > leaderboards.score
+     OR excluded.nickname != leaderboards.nickname
+     OR excluded.partner_nickname != leaderboards.partner_nickname
 `;
 
 const UPSERT_DAILY_LEADERBOARD_SQL = `
@@ -150,26 +152,33 @@ export async function handleSync(request: Request, env: Env): Promise<Response> 
   const partnerNickname =
     sanitizeNickname(body.saveData.partnerNickname) || 'Gối Ôm';
 
-  const leaderboardStmts = [
-    env.DB.prepare(UPSERT_LEADERBOARD_SQL).bind(
-      playerId,
-      'tower',
-      body.highestTowerFloor,
-      nickname ? lbNickname : '',
-      playerId,
-      partnerNickname,
-      nowMs,
-    ),
-    env.DB.prepare(UPSERT_LEADERBOARD_SQL).bind(
-      playerId,
-      'coop',
-      body.highestChapter,
-      nickname ? lbNickname : '',
-      playerId,
-      partnerNickname,
-      nowMs,
-    ),
-  ];
+  const leaderboardStmts = [];
+  if (body.highestTowerFloor > 1) {
+    leaderboardStmts.push(
+      env.DB.prepare(UPSERT_LEADERBOARD_SQL).bind(
+        playerId,
+        'tower',
+        body.highestTowerFloor,
+        nickname ? lbNickname : '',
+        playerId,
+        partnerNickname,
+        nowMs,
+      ),
+    );
+  }
+  if (body.highestChapter > 1) {
+    leaderboardStmts.push(
+      env.DB.prepare(UPSERT_LEADERBOARD_SQL).bind(
+        playerId,
+        'coop',
+        body.highestChapter,
+        nickname ? lbNickname : '',
+        playerId,
+        partnerNickname,
+        nowMs,
+      ),
+    );
+  }
 
   const todayKey = getVnDayKey(nowMs);
   if (
@@ -194,7 +203,9 @@ export async function handleSync(request: Request, env: Env): Promise<Response> 
     }
   }
 
-  await env.DB.batch(leaderboardStmts);
+  if (leaderboardStmts.length > 0) {
+    await env.DB.batch(leaderboardStmts);
+  }
 
   const newStateSig = await signState(saveJson, nextVersion, env.STATE_SECRET);
   return jsonResponse(request, {

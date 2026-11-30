@@ -58,6 +58,7 @@ export function createDefaultSaveData(nowMs = Date.now()): PlayerSaveData {
     dailyBestScore: 0,
     settings: {
       sfxMuted: false,
+      bgmMuted: false,
       batterySaver30Fps: false,
       autoMergeTower: true,
       loopTowerFloor: true,

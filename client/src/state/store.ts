@@ -55,6 +55,7 @@ export type ModalKind =
   | 'encyclopedia'
   | 'weapon_detail'
   | 'inspect'
+  | 'battle_buffs'
   | 'confirm_exit'
   | 'result';
 

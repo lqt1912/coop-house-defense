@@ -18,11 +18,125 @@ const DB_NAME = 'coop_house_defense_v1';
 const STORE_NAME = 'profile';
 const PROFILE_KEY = 'active_profile';
 const LS_FALLBACK_KEY = 'coop_house_defense_v1_profile';
+const SESSION_TOKEN_LS_KEY = 'chd_session_token';
 
 export interface CachedProfileRecord {
   boot: BootResponse;
   pendingSync: boolean;
   lastSavedAtMs: number;
+  sessionToken?: string;
+}
+
+function getStoredSessionToken(): string | null {
+  if (currentRecord?.sessionToken) return currentRecord.sessionToken;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const tok = localStorage.getItem(SESSION_TOKEN_LS_KEY);
+      if (tok && tok.trim()) return tok.trim();
+    }
+  } catch {
+    // Ignore blocked localStorage.
+  }
+  return null;
+}
+
+function storeSessionToken(token?: string | null): void {
+  if (!token || !token.trim()) return;
+  const clean = token.trim();
+  if (currentRecord) {
+    currentRecord.sessionToken = clean;
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SESSION_TOKEN_LS_KEY, clean);
+    }
+  } catch {
+    // Ignore blocked localStorage.
+  }
+}
+
+export function normalizeBootSaveData(boot: BootResponse): BootResponse {
+  const defaults = createDefaultSaveData();
+  const rawSave = (boot.saveData && typeof boot.saveData === 'object' ? boot.saveData : {}) as Partial<PlayerSaveData>;
+  const mergedWeapons = {
+    ...defaults.weapons,
+    ...(rawSave.weapons && typeof rawSave.weapons === 'object' ? rawSave.weapons : {}),
+  };
+  const validDecks =
+    Array.isArray(rawSave.decks) &&
+    rawSave.decks.length === 3 &&
+    rawSave.decks.every((d) => Array.isArray(d) && d.length === 6)
+      ? rawSave.decks
+      : defaults.decks;
+  const validIdx =
+    rawSave.activeDeckIndex === 0 || rawSave.activeDeckIndex === 1 || rawSave.activeDeckIndex === 2
+      ? rawSave.activeDeckIndex
+      : 0;
+  const mergedSettings = {
+    ...defaults.settings,
+    ...(rawSave.settings && typeof rawSave.settings === 'object' ? rawSave.settings : {}),
+  };
+  const mergedSave: PlayerSaveData = {
+    ...defaults,
+    ...rawSave,
+    weapons: mergedWeapons,
+    decks: validDecks,
+    activeDeckIndex: validIdx,
+    gear: Array.isArray(rawSave.gear) && rawSave.gear.length > 0 ? rawSave.gear : defaults.gear,
+    skins: Array.isArray(rawSave.skins) && rawSave.skins.length > 0 ? rawSave.skins : defaults.skins,
+    questStep:
+      typeof rawSave.questStep === 'number' && Number.isFinite(rawSave.questStep) && rawSave.questStep >= 1
+        ? Math.floor(rawSave.questStep)
+        : 1,
+    ftueCompleted: Boolean(rawSave.ftueCompleted),
+    afkClaimedAtMs:
+      typeof rawSave.afkClaimedAtMs === 'number' && Number.isFinite(rawSave.afkClaimedAtMs) && rawSave.afkClaimedAtMs >= 0
+        ? rawSave.afkClaimedAtMs
+        : defaults.afkClaimedAtMs,
+    petInteractAtMs:
+      typeof rawSave.petInteractAtMs === 'number' && Number.isFinite(rawSave.petInteractAtMs) && rawSave.petInteractAtMs >= 0
+        ? rawSave.petInteractAtMs
+        : 0,
+    towerDailyCoinsEarned:
+      typeof rawSave.towerDailyCoinsEarned === 'number' && Number.isFinite(rawSave.towerDailyCoinsEarned) && rawSave.towerDailyCoinsEarned >= 0
+        ? rawSave.towerDailyCoinsEarned
+        : 0,
+    towerDailyDustEarned:
+      typeof rawSave.towerDailyDustEarned === 'number' && Number.isFinite(rawSave.towerDailyDustEarned) && rawSave.towerDailyDustEarned >= 0
+        ? rawSave.towerDailyDustEarned
+        : 0,
+    towerDayKey:
+      typeof rawSave.towerDayKey === 'string' && rawSave.towerDayKey.trim()
+        ? rawSave.towerDayKey
+        : defaults.towerDayKey,
+    dailyDayKey:
+      typeof rawSave.dailyDayKey === 'string' && rawSave.dailyDayKey.trim()
+        ? rawSave.dailyDayKey
+        : defaults.dailyDayKey,
+    dailyBestScore:
+      typeof rawSave.dailyBestScore === 'number' && Number.isFinite(rawSave.dailyBestScore) && rawSave.dailyBestScore >= 0
+        ? rawSave.dailyBestScore
+        : 0,
+    settings: mergedSettings,
+  };
+  return {
+    ...boot,
+    coins: typeof boot.coins === 'number' && Number.isFinite(boot.coins) ? Math.max(0, boot.coins) : 500,
+    gems: typeof boot.gems === 'number' && Number.isFinite(boot.gems) ? Math.max(0, boot.gems) : 50,
+    dust: typeof boot.dust === 'number' && Number.isFinite(boot.dust) ? Math.max(0, boot.dust) : 0,
+    tickets: typeof boot.tickets === 'number' && Number.isFinite(boot.tickets) ? Math.max(0, boot.tickets) : 3,
+    highestChapter:
+      typeof boot.highestChapter === 'number' && Number.isFinite(boot.highestChapter)
+        ? Math.max(1, Math.min(8, Math.floor(boot.highestChapter)))
+        : 1,
+    highestTowerFloor:
+      typeof boot.highestTowerFloor === 'number' && Number.isFinite(boot.highestTowerFloor)
+        ? Math.max(1, Math.floor(boot.highestTowerFloor))
+        : 1,
+    saveVersion:
+      typeof boot.saveVersion === 'number' && Number.isFinite(boot.saveVersion) ? Math.max(1, Math.floor(boot.saveVersion)) : 1,
+    saveData: mergedSave,
+  };
 }
 
 export type SyncStatusKind = 'cloud_ok' | 'offline_local' | 'syncing' | 'pending';
@@ -118,6 +232,14 @@ function openDb(): Promise<IDBDatabase | null> {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(db);
+    };
+    const timer =
+      typeof window !== 'undefined' ? window.setTimeout(() => finish(null), 1500) : null;
     try {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -126,10 +248,21 @@ function openDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        finish(req.result);
+      };
+      req.onerror = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        finish(null);
+      };
+      req.onblocked = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        finish(null);
+      };
     } catch {
-      resolve(null);
+      if (timer !== null) window.clearTimeout(timer);
+      finish(null);
     }
   });
 }
@@ -157,35 +290,48 @@ function writeLocalStorageFallback(record: CachedProfileRecord): void {
 
 export async function loadCachedProfile(): Promise<CachedProfileRecord | null> {
   if (currentRecord) {
+    currentRecord = {
+      ...currentRecord,
+      boot: normalizeBootSaveData(currentRecord.boot),
+    };
     recordCloudCheckpoint(currentRecord.boot);
     return currentRecord;
   }
   const db = await openDb();
   if (!db) {
-    currentRecord = readLocalStorageFallback();
+    const lsRec = readLocalStorageFallback();
+    currentRecord = lsRec ? { ...lsRec, boot: normalizeBootSaveData(lsRec.boot) } : null;
     recordCloudCheckpoint(currentRecord?.boot);
     return currentRecord;
   }
   return new Promise((resolve) => {
+    let settled = false;
+    const resolveWithFallback = (raw: CachedProfileRecord | undefined | null) => {
+      if (settled) return;
+      settled = true;
+      const val = raw ?? readLocalStorageFallback();
+      currentRecord = val ? { ...val, boot: normalizeBootSaveData(val.boot) } : null;
+      if (currentRecord?.sessionToken) storeSessionToken(currentRecord.sessionToken);
+      recordCloudCheckpoint(currentRecord?.boot);
+      resolve(currentRecord);
+    };
+    const timer =
+      typeof window !== 'undefined' ? window.setTimeout(() => resolveWithFallback(null), 1500) : null;
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(PROFILE_KEY);
       req.onsuccess = () => {
-        const val = (req.result as CachedProfileRecord | undefined) ?? readLocalStorageFallback();
-        currentRecord = val ?? null;
-        recordCloudCheckpoint(currentRecord?.boot);
-        resolve(currentRecord);
+        if (timer !== null) window.clearTimeout(timer);
+        resolveWithFallback(req.result as CachedProfileRecord | undefined);
       };
       req.onerror = () => {
-        currentRecord = readLocalStorageFallback();
-        recordCloudCheckpoint(currentRecord?.boot);
-        resolve(currentRecord);
+        if (timer !== null) window.clearTimeout(timer);
+        resolveWithFallback(null);
       };
     } catch {
-      currentRecord = readLocalStorageFallback();
-      recordCloudCheckpoint(currentRecord?.boot);
-      resolve(currentRecord);
+      if (timer !== null) window.clearTimeout(timer);
+      resolveWithFallback(null);
     }
   });
 }
@@ -194,11 +340,16 @@ export async function saveCachedProfile(
   boot: BootResponse,
   pendingSync = true,
 ): Promise<CachedProfileRecord> {
-  const safeBoot = normalizeBootVersion(boot);
+  const safeBoot = normalizeBootVersion(normalizeBootSaveData(boot));
+  if (safeBoot.sessionToken) {
+    storeSessionToken(safeBoot.sessionToken);
+  }
+  const token = safeBoot.sessionToken || getStoredSessionToken() || undefined;
   const record: CachedProfileRecord = {
     boot: safeBoot,
     pendingSync,
     lastSavedAtMs: Date.now(),
+    ...(token ? { sessionToken: token } : {}),
   };
   currentRecord = record;
   writeLocalStorageFallback(record);
@@ -240,21 +391,34 @@ export function createOfflineGuestBoot(nickname = 'Bếp Trưởng'): BootRespon
   };
 }
 
-async function fetchJsonSafe<T>(url: string, init?: RequestInit): Promise<T | null> {
-  const res = await fetchJsonWithStatus<T>(url, init);
+async function fetchJsonSafe<T>(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = 5000,
+): Promise<T | null> {
+  const res = await fetchJsonWithStatus<T>(url, init, timeoutMs);
   return res.data;
 }
 
 async function fetchJsonWithStatus<T>(
   url: string,
   init?: RequestInit,
+  timeoutMs = 5000,
 ): Promise<{ status: number; data: T | null }> {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    ctrl && typeof window !== 'undefined' && timeoutMs > 0
+      ? window.setTimeout(() => ctrl.abort(), timeoutMs)
+      : null;
+  const token = getStoredSessionToken();
   try {
     const res = await fetch(url, {
       credentials: 'include',
       ...init,
+      signal: init?.signal ?? ctrl?.signal,
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { 'X-Session-Token': token } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -264,6 +428,8 @@ async function fetchJsonWithStatus<T>(
     return { status: res.status, data };
   } catch {
     return { status: 0, data: null };
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
   }
 }
 
@@ -276,24 +442,45 @@ export async function bootAuth(preferredNickname?: string): Promise<{
   online: boolean;
 }> {
   const cached = await loadCachedProfile();
+  const storedToken = getStoredSessionToken();
+  const cachedBoot = cached?.boot;
+  const hasRealCloudId =
+    Boolean(cachedBoot) &&
+    cachedBoot!.playerId !== 'local_guest_01' &&
+    cachedBoot!.recoveryCode !== 'VIT-LOCAL-01';
+
   const payload = {
-    nickname: preferredNickname || cached?.boot.nickname,
+    nickname: preferredNickname || cachedBoot?.nickname,
+    token: storedToken || undefined,
+    playerId: hasRealCloudId ? cachedBoot!.playerId : undefined,
+    recoveryCode: hasRealCloudId ? cachedBoot!.recoveryCode : undefined,
   };
 
-  const remote = await fetchJsonSafe<BootResponse>('/api/auth/boot', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  const remote = await fetchJsonSafe<BootResponse>(
+    '/api/auth/boot',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    4000,
+  );
 
   if (remote && remote.playerId && remote.saveData) {
-    recordCloudCheckpoint(remote);
-    let chosen = remote;
+    if (remote.sessionToken) {
+      storeSessionToken(remote.sessionToken);
+    }
+    const normalizedRemote = normalizeBootSaveData(remote);
+    recordCloudCheckpoint(normalizedRemote);
+    let chosen = normalizedRemote;
     if (
       cached &&
-      cached.boot.playerId === remote.playerId &&
-      cached.boot.saveVersion > remote.saveVersion
+      cached.boot.playerId === normalizedRemote.playerId &&
+      cached.boot.saveVersion > normalizedRemote.saveVersion
     ) {
-      chosen = cached.boot;
+      chosen = normalizeBootSaveData({
+        ...cached.boot,
+        sessionToken: normalizedRemote.sessionToken ?? cached.boot.sessionToken,
+      });
     }
     currentSyncStatus = 'cloud_ok';
     await saveCachedProfile(chosen, false);
@@ -302,7 +489,7 @@ export async function bootAuth(preferredNickname?: string): Promise<{
 
   currentSyncStatus = 'offline_local';
   if (cached?.boot) {
-    return { boot: cached.boot, online: false };
+    return { boot: normalizeBootSaveData(cached.boot), online: false };
   }
   const fallback = createOfflineGuestBoot(preferredNickname || 'Bếp Trưởng');
   await saveCachedProfile(fallback, true);
@@ -419,7 +606,11 @@ export function installVisibilityBeacon(getCurrentBoot: () => BootResponse | nul
       typeof navigator.sendBeacon === 'function' &&
       boot.recoveryCode !== 'VIT-LOCAL-01'
     ) {
-      const payload = JSON.stringify(buildSyncRequest(boot));
+      const token = getStoredSessionToken();
+      const payload = JSON.stringify({
+        ...buildSyncRequest(boot),
+        ...(token ? { token } : {}),
+      });
       navigator.sendBeacon('/api/sync', new Blob([payload], { type: 'application/json' }));
     }
   });
@@ -463,10 +654,12 @@ export async function recoverAccountApi(
   });
 
   if (remote && remote.playerId && remote.saveData) {
-    recordCloudCheckpoint(remote);
+    if (remote.sessionToken) storeSessionToken(remote.sessionToken);
+    const normalized = normalizeBootSaveData(remote);
+    recordCloudCheckpoint(normalized);
     currentSyncStatus = 'cloud_ok';
-    await saveCachedProfile(remote, false);
-    return { ok: true, boot: remote, message: 'Đã khôi phục tài khoản thành công!' };
+    await saveCachedProfile(normalized, false);
+    return { ok: true, boot: normalized, message: 'Đã khôi phục tài khoản thành công!' };
   }
 
   return {
@@ -489,10 +682,12 @@ export async function linkGoogleApi(
   });
 
   if (remote && remote.playerId && remote.saveData) {
-    recordCloudCheckpoint(remote);
+    if (remote.sessionToken) storeSessionToken(remote.sessionToken);
+    const normalized = normalizeBootSaveData(remote);
+    recordCloudCheckpoint(normalized);
     currentSyncStatus = 'cloud_ok';
-    await saveCachedProfile(remote, false);
-    return { ok: true, boot: remote, message: 'Đã gắn Google 1 chạm vào đám mây!' };
+    await saveCachedProfile(normalized, false);
+    return { ok: true, boot: normalized, message: 'Đã gắn Google 1 chạm vào đám mây!' };
   }
 
   const next = { ...boot, googleLinked: true };

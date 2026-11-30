@@ -1051,6 +1051,10 @@ describe('4. Worker Auth, HMAC State Signing, D1 Optimistic Lock & Durable Objec
             return stmt;
           },
           async first() {
+            if (sql.includes('SELECT * FROM players WHERE id = ? AND recovery_code = ? AND pin_hash IS NULL')) {
+              const row = players.get(args[0]);
+              return row && row.recovery_code === args[1] && row.pin_hash === null ? row : null;
+            }
             if (sql.includes('SELECT * FROM players WHERE id = ?')) {
               return players.get(args[0]) ?? null;
             }
@@ -1732,6 +1736,83 @@ describe('4. Worker Auth, HMAC State Signing, D1 Optimistic Lock & Durable Objec
       ctx,
     );
     assert.equal(mealRes2.status, 429);
+
+    // 10. Anti-duplicate identity & leaderboard-spam checks
+    // 10a. Booting with token only (no cookie) resumes the same user
+    const tokenResumeRes = await workerMod.default.fetch(
+      new Request('https://test.local/api/auth/boot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: otherPlayerBoot.sessionToken }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(tokenResumeRes.status, 200);
+    const tokenResumeJson = await tokenResumeRes.json();
+    assert.equal(tokenResumeJson.playerId, otherPlayerBoot.playerId);
+
+    // 10b. Booting with PIN-less { playerId, recoveryCode } (no cookie/token) resumes same user
+    const recResumeRes = await workerMod.default.fetch(
+      new Request('https://test.local/api/auth/boot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: otherPlayerBoot.playerId,
+          recoveryCode: otherPlayerBoot.recoveryCode,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(recResumeRes.status, 200);
+    const recResumeJson = await recResumeRes.json();
+    assert.equal(recResumeJson.playerId, otherPlayerBoot.playerId);
+
+    // 10c. Syncing an untouched floor-1/ch-1 account does NOT pollute tower leaderboard
+    const freshSyncRes = await workerMod.default.fetch(
+      new Request('https://test.local/api/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Token': otherPlayerBoot.sessionToken,
+        },
+        body: JSON.stringify({
+          playerId: otherPlayerBoot.playerId,
+          coins: 500,
+          gems: 50,
+          dust: 0,
+          tickets: 3,
+          highestChapter: 1,
+          highestTowerFloor: 1,
+          saveData: otherPlayerBoot.saveData,
+          saveVersion: 1,
+          stateSig: otherPlayerBoot.stateSig,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(freshSyncRes.status, 200);
+    assert.equal(leaderboards.has(`${otherPlayerBoot.playerId}:tower`), false);
+    assert.equal(leaderboards.has(`${otherPlayerBoot.playerId}:coop`), false);
+
+    // 10d. PIN-protected user CANNOT be resumed solely via { playerId, recoveryCode } without token
+    const protectedBootRes = await workerMod.default.fetch(
+      new Request('https://test.local/api/auth/boot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: bootData.playerId,
+          recoveryCode: bootData.recoveryCode,
+        }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(protectedBootRes.status, 200);
+    const protectedBootJson = await protectedBootRes.json();
+    assert.notEqual(protectedBootJson.playerId, bootData.playerId);
   });
 
   it('MatchmakerDO matches 2 players into a 4-char room and supports friend room lookup', async () => {

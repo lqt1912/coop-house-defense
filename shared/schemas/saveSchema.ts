@@ -25,6 +25,7 @@ export const PlayerWeaponProgressSchema = v.object({
 
 export const SettingsSchema = v.object({
   sfxMuted: v.boolean(),
+  bgmMuted: v.optional(v.boolean(), false),
   batterySaver30Fps: v.boolean(),
   autoMergeTower: v.boolean(),
   loopTowerFloor: v.boolean(),

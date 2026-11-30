@@ -32,6 +32,19 @@ export async function handleBoot(request: Request, env: Env): Promise<Response> 
       .first<PlayerRow>();
   }
 
+  // Fallback resume for PIN-less guests whose mobile cookie was dropped/partitioned.
+  if (!row && typeof body.playerId === 'string' && typeof body.recoveryCode === 'string') {
+    const reqPlayerId = body.playerId.trim();
+    const reqRecoveryCode = body.recoveryCode.trim().toUpperCase();
+    if (reqPlayerId && /^VIT-[A-Z0-9]{4}-[A-Z0-9]{2}$/.test(reqRecoveryCode)) {
+      row = await env.DB.prepare(
+        'SELECT * FROM players WHERE id = ? AND recovery_code = ? AND pin_hash IS NULL',
+      )
+        .bind(reqPlayerId, reqRecoveryCode)
+        .first<PlayerRow>();
+    }
+  }
+
   if (!row) {
     const nowMs = Date.now();
     const newId = crypto.randomUUID();
@@ -84,7 +97,7 @@ export async function handleBoot(request: Request, env: Env): Promise<Response> 
 
   const bootPayload = await buildBootResponse(row, env.STATE_SECRET);
   const sessionToken = await issueSessionToken(row.id, env.STATE_SECRET);
-  return jsonResponse(request, bootPayload, 200, {
+  return jsonResponse(request, { ...bootPayload, sessionToken }, 200, {
     'Set-Cookie': buildSessionCookie(request, sessionToken),
   });
 }
@@ -168,7 +181,7 @@ export async function handleRecover(request: Request, env: Env): Promise<Respons
 
   const bootPayload = await buildBootResponse(row, env.STATE_SECRET);
   const sessionToken = await issueSessionToken(row.id, env.STATE_SECRET);
-  return jsonResponse(request, bootPayload, 200, {
+  return jsonResponse(request, { ...bootPayload, sessionToken }, 200, {
     'Set-Cookie': buildSessionCookie(request, sessionToken),
   });
 }
@@ -193,7 +206,7 @@ export async function handleGoogleAuth(request: Request, env: Env): Promise<Resp
   if (existingLinked) {
     const bootPayload = await buildBootResponse(existingLinked, env.STATE_SECRET);
     const sessionToken = await issueSessionToken(existingLinked.id, env.STATE_SECRET);
-    return jsonResponse(request, bootPayload, 200, {
+    return jsonResponse(request, { ...bootPayload, sessionToken }, 200, {
       'Set-Cookie': buildSessionCookie(request, sessionToken),
     });
   }
@@ -244,7 +257,7 @@ export async function handleGoogleAuth(request: Request, env: Env): Promise<Resp
 
   const bootPayload = await buildBootResponse(updatedRow, env.STATE_SECRET);
   const sessionToken = await issueSessionToken(updatedRow.id, env.STATE_SECRET);
-  return jsonResponse(request, bootPayload, 200, {
+  return jsonResponse(request, { ...bootPayload, sessionToken }, 200, {
     'Set-Cookie': buildSessionCookie(request, sessionToken),
   });
 }

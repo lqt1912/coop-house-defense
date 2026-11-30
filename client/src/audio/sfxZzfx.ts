@@ -40,6 +40,7 @@ const PRESETS: Record<ZzfxPresetKey, Array<number | undefined>> = {
 let zzfxModPromise: Promise<ZzfxModule | null> | null = null;
 let zzfxModCached: ZzfxModule | null = null;
 let mutedState = false;
+let sfxUnlocked = false;
 const lastPlayedAt = new Map<string, number>();
 
 function ensureZzfx(): Promise<ZzfxModule | null> {
@@ -49,7 +50,7 @@ function ensureZzfx(): Promise<ZzfxModule | null> {
     zzfxModPromise = import('zzfx')
       .then((mod) => {
         zzfxModCached = mod;
-        mod.ZZFX.volume = 0.28;
+        mod.ZZFX.volume = mutedState ? 0 : 0.28;
         return mod;
       })
       .catch(() => null);
@@ -69,6 +70,7 @@ export function isZzfxMuted(): boolean {
 }
 
 export function unlockZzfx(): void {
+  sfxUnlocked = true;
   void ensureZzfx().then((mod) => {
     const ctx = mod?.ZZFX?.audioContext;
     if (ctx && ctx.state === 'suspended') {
@@ -82,7 +84,7 @@ export function playZzfxPreset(
   minCooldownMs = 0,
   pitchMult = 1
 ): void {
-  if (mutedState || typeof window === 'undefined') return;
+  if (mutedState || !sfxUnlocked || typeof window === 'undefined') return;
   const now = performance.now();
   if (minCooldownMs > 0) {
     const prev = lastPlayedAt.get(key) ?? 0;

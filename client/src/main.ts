@@ -10,7 +10,7 @@ import {
 import { CHAPTERS } from '@shared/data/chapters';
 import { FUSIONS, WEAPONS } from '@shared/data/weapons';
 import { iconStar } from './assets/sprites';
-import { playButton, setMuted } from './audio/sfx';
+import { playButton, setBgmEnabled, setMusicScene, setSfxOnlyMuted, unlockAudio } from './audio/sfx';
 import {
   dispatchAction,
   handleCyclePriority,
@@ -24,6 +24,7 @@ import { getActiveBattleRenderer } from './render/battleRenderer';
 import { appState, initAppLocale, renderToastOnly } from './state/store';
 import {
   bootAuth,
+  createOfflineGuestBoot,
   fetchDailyApi,
   fetchLeaderboardApi,
   installVisibilityBeacon,
@@ -63,6 +64,7 @@ function render(): void {
   if (!root || !appState.boot) return;
 
   if (appState.screen === 'battle' && appState.match) {
+    setMusicScene('battle');
     root.innerHTML = `${renderBattleScreen()}<div id="modal-root">${renderModal()}</div>`;
     syncBattleBoardOverlay();
     const wrap = document.querySelector('.unified-arena-wrap') as HTMLElement | null;
@@ -72,6 +74,7 @@ function render(): void {
       renderer.renderFrame();
     }
   } else {
+    setMusicScene('lobby');
     const tabHtml =
       appState.lobbyTab === 'home'
         ? renderLobbyHome()
@@ -116,6 +119,30 @@ const battleInput = createBattleInputController({
 
 setMatchRunnerUiHooks({ render, renderModalOnly, renderBattlePanelOnly });
 
+let audioGestureBound = false;
+
+function installGlobalAudioUnlock(): void {
+  if (audioGestureBound || typeof window === 'undefined') return;
+  audioGestureBound = true;
+  const onGesture = () => {
+    unlockAudio();
+  };
+  window.addEventListener('pointerdown', onGesture, { once: true, passive: true });
+  window.addEventListener('touchstart', onGesture, { once: true, passive: true });
+  window.addEventListener('keydown', onGesture, { once: true, passive: true });
+}
+
+function renderFatalFallback(): void {
+  const root = document.getElementById('app');
+  if (!root) return;
+  root.innerHTML = `
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;background:#FFF8EC;color:#3B2010;">
+      <div style="font-size:16px;font-weight:900;">Không thể tải gian bếp</div>
+      <button type="button" onclick="window.location.reload()" class="btn-3d btn-gold" style="padding:10px 18px;">Tải Lại</button>
+    </div>
+  `;
+}
+
 async function initApp(): Promise<void> {
   if (typeof window !== 'undefined') {
     window.addEventListener('pointermove', battleInput.handleWindowPointerMove);
@@ -129,28 +156,52 @@ async function initApp(): Promise<void> {
       }
     });
     battleInput.installKeyboardShortcuts();
+    installGlobalAudioUnlock();
   }
 
-  const { boot, online } = await bootAuth();
-  appState.boot = boot as BootResponse;
+  let boot: BootResponse;
+  let online = false;
+  try {
+    const res = await bootAuth();
+    boot = res.boot as BootResponse;
+    online = res.online;
+  } catch {
+    boot = createOfflineGuestBoot();
+    online = false;
+  }
+
+  appState.boot = boot;
   appState.online = online;
   initAppLocale(appState.boot);
-  setMuted(boot.saveData.settings.sfxMuted);
+  setSfxOnlyMuted(Boolean(boot.saveData.settings?.sfxMuted));
+  setBgmEnabled(!boot.saveData.settings?.bgmMuted);
   installVisibilityBeacon(() => appState.boot);
 
-  const [lb, daily] = await Promise.all([
+  try {
+    if (!boot.saveData.ftueCompleted) {
+      startMatch({ mode: 'FTUE', chapterId: 1 });
+    } else {
+      render();
+    }
+  } catch {
+    renderFatalFallback();
+  }
+
+  void Promise.all([
     fetchLeaderboardApi('tower', !online),
     fetchDailyApi(!online),
-  ]);
-  appState.leaderboard = lb.entries;
-  appState.leaderboardOffline = lb.offlineFallback;
-  appState.dailyChallenge = daily;
-
-  if (!boot.saveData.ftueCompleted) {
-    startMatch({ mode: 'FTUE', chapterId: 1 });
-  } else {
-    render();
-  }
+  ])
+    .then(([lb, daily]) => {
+      appState.leaderboard = lb.entries;
+      appState.leaderboardOffline = lb.offlineFallback;
+      appState.dailyChallenge = daily;
+      if (appState.screen === 'lobby') {
+        render();
+      }
+    })
+    .catch(() => {
+      // Non-critical background refresh.
+    });
 }
 
 void initApp();
